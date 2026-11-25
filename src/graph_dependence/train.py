@@ -15,7 +15,12 @@ from torch import Tensor
 from .randomize import both_directions, drop_pairs, randomize_edges, undirected_pairs
 from .report import ARMS, LABELS, Report, seed_note
 
-RUNS = {"real": "real-graph", "no_edges": "no-edge", "randomized": "randomized-graph"}
+RUNS = {
+    "real": "real-graph",
+    "no_edges": "no-edge",
+    "randomized": "randomized-graph",
+    "degree_only": "degree-only",
+}
 
 # The built-in link-prediction split, used when no ``splits`` are passed.
 VALID_SHARE = 0.05
@@ -244,6 +249,16 @@ def _link_task(
     )
 
 
+def _with_degree(data: Any, graph: Tensor) -> Any:
+    """``data`` with one more feature: each node's log degree in ``graph``, standardized."""
+    degree = torch.bincount(graph[0].cpu(), minlength=data.num_nodes).double().log1p()
+    spread = degree.std()
+    column = (degree - degree.mean()) / spread if spread > 0 else torch.zeros_like(degree)
+    out = copy.copy(data)
+    out.x = torch.cat([data.x, column.to(data.x.dtype).unsqueeze(1).to(data.x.device)], dim=1)
+    return out
+
+
 # ---------------------------------------------------------------- training
 
 
@@ -316,6 +331,7 @@ def gain_penalty(
     embedding_dim: int = 64,
     swaps_per_edge: int = 10,
     weight_decay: float = 0.0,
+    degree_control: bool = False,
     device: str | torch.device | None = None,
     verbose: bool = True,
 ) -> Report:
@@ -364,6 +380,12 @@ def gain_penalty(
         0 trains on all links while the model reads them.
     swaps_per_edge
         Attempted double-edge swaps per edge when randomizing the graph.
+    degree_control
+        Also train the model with no edges but with each node's degree in the
+        real graph (log, standardized) appended to its features. The report
+        then shows how much of the gain the model recovers from degree alone.
+        Use it when degree may predict the label, as in many biological
+        networks where well-studied genes have more known interactions.
     """
     if task not in ("node", "link"):
         raise ValueError("task is 'node' or 'link'")
@@ -383,13 +405,24 @@ def gain_penalty(
         if callable(metric):
             raise ValueError("link prediction: metric is 'hits@K' or 'mrr'")
         spec = _link_task(make_model, data, metric, splits, hide_targets, embedding_dim, device)
+    specs = dict.fromkeys(ARMS, spec)
+    if degree_control:
+        with_degree = _with_degree(data, spec.graph)
+        specs["degree_only"] = (
+            _node_task(make_model, with_degree, metric, device)
+            if task == "node"
+            else _link_task(
+                make_model, with_degree, metric, splits, hide_targets, embedding_dim, device
+            )
+        )
+    arms = list(specs)
 
-    keys = [*ARMS, "real_on_randomized"] if test_time_drop else list(ARMS)
+    keys = [*arms, "real_on_randomized"] if test_time_drop else arms
     scores: dict[str, list[float]] = {k: [] for k in keys}
-    best_epoch: dict[str, list[int]] = {g: [] for g in ARMS}
-    epochs_trained: dict[str, list[int]] = {g: [] for g in ARMS}
-    chosen_lr: dict[str, list[float]] = {g: [] for g in ARMS}
-    unfinished = dict.fromkeys(ARMS, 0)
+    best_epoch: dict[str, list[int]] = {g: [] for g in arms}
+    epochs_trained: dict[str, list[int]] = {g: [] for g in arms}
+    chosen_lr: dict[str, list[float]] = {g: [] for g in arms}
+    unfinished = dict.fromkeys(arms, 0)
     for seed in seeds:
         graphs = {
             "real": spec.graph,
@@ -402,12 +435,14 @@ def gain_penalty(
                 seed=seed,
             ),
         }
+        if degree_control:
+            graphs["degree_only"] = spec.graph[:, :0]
         graphs = {g: e.to(device) for g, e in graphs.items()}
-        for g in ARMS:
+        for g in arms:
             keep = test_time_drop and g == "real"
             fits = [
                 _fit(
-                    spec,
+                    specs[g],
                     graphs[g],
                     seed,
                     lr,

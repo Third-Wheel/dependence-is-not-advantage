@@ -62,3 +62,19 @@ def test_split_drop_refuses_scores_it_cannot_pair():
         split_drop(real=[1.0], no_edges=[1.0], randomized=[1.0])
     with pytest.raises(ValueError, match="finite"):
         split_drop(real=[1.0, float("nan")], no_edges=[1.0, 2.0], randomized=[1.0, 2.0])
+
+
+def test_split_drop_accepts_a_degree_control():
+    report = split_drop(
+        real=[80.0, 82.0, 81.0],
+        no_edges=[60.0, 61.0, 59.0],
+        randomized=[58.0, 60.0, 57.0],
+        degree_only=[75.0, 77.0, 76.0],
+    )
+    assert report.degree_gain is not None and report.beyond_degree is not None
+    assert report.degree_gain.mean == pytest.approx(16.0)
+    assert report.beyond_degree.mean == pytest.approx(5.0)
+    assert "recovers 76% of the gain" in " ".join(str(report).split())
+    assert (
+        split_drop(real=[1.0, 2.0], no_edges=[0.0, 1.0], randomized=[0.0, 0.0]).degree_gain is None
+    )

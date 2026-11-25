@@ -11,7 +11,12 @@ from typing import NamedTuple
 
 ARMS = ("real", "no_edges", "randomized")
 WIDTH = 80  # the printed report fits a standard terminal
-LABELS = {"real": "real graph", "no_edges": "no edges", "randomized": "randomized"}
+LABELS = {
+    "real": "real graph",
+    "no_edges": "no edges",
+    "randomized": "randomized",
+    "degree_only": "degree only",
+}
 
 # Two-sided 95% t quantiles for 1 to 30 degrees of freedom.
 _T975 = (
@@ -37,6 +42,8 @@ class Report:
     scores, one per seed and in the same seed order. ``"real_on_randomized"``
     is present when a test-time drop was measured: the model trained on the
     real graph, scored on the randomized one without retraining.
+    ``"degree_only"`` is present when the degree control was run: the model
+    trained with no edges and each node's degree as an extra feature.
     ``print(report)`` gives a summary table.
 
     The training fields are filled in by ``gain_penalty`` and left as ``None``
@@ -69,6 +76,20 @@ class Report:
         return paired(self.scores["real"], self.scores["randomized"])
 
     @property
+    def degree_gain(self) -> Estimate | None:
+        """Degree only minus no edges: how much of the gain degree alone recovers."""
+        if "degree_only" not in self.scores:
+            return None
+        return paired(self.scores["degree_only"], self.scores["no_edges"])
+
+    @property
+    def beyond_degree(self) -> Estimate | None:
+        """Real graph minus degree only: what the edges add once the model knows each degree."""
+        if "degree_only" not in self.scores:
+            return None
+        return paired(self.scores["real"], self.scores["degree_only"])
+
+    @property
     def test_time_drop(self) -> Estimate | None:
         """The real-graph model on the real graph minus the same model on the randomized graph."""
         if "real_on_randomized" not in self.scores:
@@ -79,21 +100,24 @@ class Report:
         n = len(self.scores["real"])
         everything = [s for values in self.scores.values() for s in values]
         digits = 1 if max(abs(s) for s in everything) > 1.5 else 3
-        mean = {a: statistics.fmean(self.scores[a]) for a in ARMS}
+        columns = [a for a in (*ARMS, "degree_only") if a in self.scores]
+        mean = {a: statistics.fmean(self.scores[a]) for a in columns}
         gain, penalty, drop = self.gain, self.penalty, self.drop
+        degree_gain, beyond_degree = self.degree_gain, self.beyond_degree
 
         lines = [", ".join(p for p in (self.task, self.metric, f"{n} seeds") if p)]
         if self.lrs:
             lines.append(f"learning rate chosen for each run on validation from {self.lrs}")
-        lines += ["", f"{'':<16}" + "".join(f"{LABELS[a]:>13}" for a in ARMS)]
-        lines.append(f"{'score':<16}" + "".join(f"{mean[a]:>13.{digits}f}" for a in ARMS))
+        lines += ["", f"{'':<16}" + "".join(f"{LABELS[a]:>13}" for a in columns)]
+        lines.append(f"{'score':<16}" + "".join(f"{mean[a]:>13.{digits}f}" for a in columns))
         for name, values in (
             ("best epoch", self.best_epoch),
             ("epochs trained", self.epochs_trained),
         ):
             if values:
                 lines.append(
-                    f"{name:<16}" + "".join(f"{statistics.fmean(values[a]):>13.0f}" for a in ARMS)
+                    f"{name:<16}"
+                    + "".join(f"{statistics.fmean(values[a]):>13.0f}" for a in columns)
                 )
         lines += [
             "",
@@ -102,6 +126,9 @@ class Report:
             _line("penalty", "no edges - randomized", penalty, digits),
             _line("drop", "real - randomized", drop, digits),
         ]
+        if degree_gain is not None and beyond_degree is not None:
+            lines.append(_line("degree gain", "degree only - no edges", degree_gain, digits))
+            lines.append(_line("beyond degree", "real - degree only", beyond_degree, digits))
         if self.test_time_drop is not None:
             lines.append(_line("test-time drop", "no retraining", self.test_time_drop, digits))
 
@@ -123,6 +150,13 @@ class Report:
                 " unfamiliar graph, not the drop above."
             )
         paragraphs.append("Reading: " + reading(gain, penalty, drop))
+        if degree_gain is not None and beyond_degree is not None and gain.low > 0:
+            paragraphs.append(
+                "Degree: with no edges but each node's degree as a feature, the model"
+                f" recovers {100 * degree_gain.mean / gain.mean:.0f}% of the gain. The real"
+                f" graph adds {beyond_degree.mean:+.{digits}f} over degree alone"
+                f" [{beyond_degree.low:+.{digits}f}, {beyond_degree.high:+.{digits}f}]."
+            )
         paragraphs += [f"Note: {note}" for note in self.notes]
         for text in paragraphs:
             lines += ["", textwrap.fill(text, WIDTH)]
@@ -135,6 +169,7 @@ def split_drop(
     randomized: Sequence[float],
     *,
     real_on_randomized: Sequence[float] | None = None,
+    degree_only: Sequence[float] | None = None,
     metric: str = "score",
 ) -> Report:
     """Split a drop you measured with your own training code into gain and penalty.
@@ -145,6 +180,8 @@ def split_drop(
     scores, one score per seed, in the same seed order, with higher meaning
     better (negate a loss). ``real_on_randomized`` is optional: the
     real-graph model scored on the randomized graph without retraining.
+    ``degree_only`` is optional too: the model trained with no edges and each
+    node's degree as an extra feature.
 
         report = split_drop(real=[r1, r2, r3], no_edges=[n1, n2, n3],
                             randomized=[s1, s2, s3], metric="AUPRC")
@@ -153,6 +190,8 @@ def split_drop(
     scores = {"real": real, "no_edges": no_edges, "randomized": randomized}
     if real_on_randomized is not None:
         scores["real_on_randomized"] = real_on_randomized
+    if degree_only is not None:
+        scores["degree_only"] = degree_only
     clean = {k: [float(s) for s in v] for k, v in scores.items()}
     sizes = {len(v) for v in clean.values()}
     if len(sizes) != 1:

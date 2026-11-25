@@ -278,3 +278,83 @@ def test_bad_inputs_are_refused():
     directed.edge_index = data.edge_index[:, : data.edge_index.size(1) // 2]
     with pytest.raises(ValueError, match="directed"):
         gain_penalty(make, directed, "node", seeds=2)
+
+
+def hub_labels(seed: int = 0, n: int = 240) -> Data:
+    """Links mostly within a class, many more among class 1; features say little."""
+    g = torch.Generator().manual_seed(seed)
+    y = (torch.arange(n) >= n // 2).long()
+    pairs = torch.combinations(torch.arange(n)).t()
+    both = y[pairs[0]] + y[pairs[1]]  # 0, 1 or 2 endpoints in class 1
+    rate = torch.tensor([0.01, 0.002, 0.08])[both]
+    pairs = pairs[:, torch.rand(pairs.size(1), generator=g) < rate]
+    order = torch.randperm(n, generator=g)
+    masks = [torch.zeros(n, dtype=torch.bool) for _ in range(3)]
+    for mask, part in zip(masks, (order[:60], order[60:120], order[120:]), strict=True):
+        mask[part] = True
+    x = torch.randn(n, 16, generator=g)
+    x[:, 0] += 0.5 * (2 * y - 1)
+    return Data(
+        x=x,
+        y=y,
+        edge_index=torch.cat([pairs, pairs.flip(0)], dim=1),
+        train_mask=masks[0],
+        val_mask=masks[1],
+        test_mask=masks[2],
+    )
+
+
+def test_degree_column_is_standardized_log_degree():
+    data = planted_partition()
+    before = data.x.clone()
+    pairs, _ = undirected_pairs(data.edge_index, data.num_nodes)
+    graph = torch.cat([pairs, pairs.flip(0)], dim=1)
+    out = train_module._with_degree(data, graph)
+    assert torch.equal(data.x, before)  # the caller's data is untouched
+    assert out.x.shape == (data.num_nodes, data.x.size(1) + 1)
+    assert torch.equal(out.x[:, :-1], before)
+    log_degree = torch.bincount(graph[0], minlength=data.num_nodes).double().log1p()
+    expected = (log_degree - log_degree.mean()) / log_degree.std()
+    assert torch.allclose(out.x[:, -1].double(), expected, atol=1e-6)
+
+
+def test_degree_control_recovers_a_gain_that_degree_carries():
+    data = hub_labels()
+    make = Recorder()
+    report = gain_penalty(
+        make,
+        data,
+        "node",
+        seeds=3,
+        lrs=(0.01,),
+        max_epochs=200,
+        patience=40,
+        degree_control=True,
+        verbose=False,
+    )
+    assert len(report.scores["degree_only"]) == 3
+    # Per seed: real, no edges, randomized, degree only. Only the last sees the extra column.
+    widths = [start.numel() for start in make.starts]
+    assert widths[3] > widths[0] and widths[0] == widths[1] == widths[2]
+    assert make.edge_counts[3] == {0}
+    assert report.gain.mean > 10
+    assert report.degree_gain is not None and report.degree_gain.mean > 0.5 * report.gain.mean
+    text = str(report)
+    assert "degree only" in text and "beyond degree" in text and "recovers" in text
+
+
+def test_degree_control_runs_for_link_prediction():
+    report = gain_penalty(
+        small_gcn,
+        planted_partition(),
+        "link",
+        seeds=2,
+        lrs=(0.01,),
+        max_epochs=20,
+        patience=10,
+        embedding_dim=16,
+        degree_control=True,
+        verbose=False,
+    )
+    assert len(report.scores["degree_only"]) == 2
+    assert report.beyond_degree is not None
