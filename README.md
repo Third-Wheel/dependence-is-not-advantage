@@ -76,6 +76,6 @@ To generate rewires for your own trainer, `randomize_edges(edge_index, num_nodes
 
 ## Paper
 
-Prahas Duggireddy. [_Dependence Is Not Advantage: What Edge Randomization Measures in GNNs_](https://www.alphaxiv.org/abs/2608.dependence-is-not-advantage). Preprint, 2026. If you use the package, cite the paper and report the package version.
+Prahas Duggireddy. [_Dependence Is Not Advantage: What Edge Randomization Measures in GNNs_](https://www.alphaxiv.org/abs/2608.dependence-is-not-advantage). Preprint, 2026. If you use the package, please cite the paper and report the package version.
 
 Apache-2.0 licensed. Written by [Prahas Duggireddy](https://orcid.org/0009-0008-6106-0759) at [Third Wheel](https://thirdwheel.ai).
