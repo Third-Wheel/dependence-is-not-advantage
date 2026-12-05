@@ -1,0 +1,19 @@
+node classification, accuracy on a 0-100 scale, 5 paired seeds
+learning rate chosen for each run on validation from (0.01, 0.001)
+
+                  real graph     no edges   randomized no edges+deg     real+deg
+score                   79.7         55.0         27.7         55.2         80.7
+best epoch                12          319           45          208           22
+epochs trained          1012         1319         1045         1208         1022
+
+                                               mean   95% t-interval
+gain              real - no edges             +24.7   [+22.9, +26.4]
+penalty           no edges - randomized       +27.3   [+24.5, +30.2]
+drop              real - randomized           +52.0   [+48.5, +55.4]
+degree gain       no edges+deg - no edges      +0.2   [-0.9, +1.2]
+gain with degree  real+deg - no edges+deg     +25.5   [+24.2, +26.8]
+
+Reading: the gain interval is above zero, so the graph helps this model. Gain is
+47% of the drop and penalty is the rest.
+
+The degree gain is 1% of the original gain.
