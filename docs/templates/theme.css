@@ -1,0 +1,68 @@
+/* The project site's light and dark palettes. The theme switch sets the data-theme attribute. */
+:root {
+  color-scheme: light dark;
+  --pdoc-background: #ffffff;
+}
+
+.pdoc {
+  --text: #1a1a1a;
+  --muted: #5f5f5f;
+  --link: #1f4e79;
+  --link-hover: #173d60;
+  --code: #f6f6f4;
+  --active: #fbe3cf;
+  --accent: #f6f6f4;
+  --accent2: #e3e3e0;
+  --nav-hover: rgba(0, 0, 0, 0.04);
+  --name: #1f4e79;
+  --def: #1a1a1a;
+  --annotation: #5f5f5f;
+  --string: #4f6b2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --pdoc-background: #161719;
+  }
+
+  :root:not([data-theme="light"]) .pdoc {
+    --text: #e6e6e3;
+    --muted: #a3a29d;
+    --link: #8cb8e3;
+    --link-hover: #a9cbec;
+    --code: #1f2023;
+    --active: #4a3320;
+    --accent: #1f2023;
+    --accent2: #2e2f33;
+    --nav-hover: rgba(255, 255, 255, 0.05);
+    --name: #8cb8e3;
+    --def: #e6e6e3;
+    --annotation: #a3a29d;
+    --string: #b3c58c;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --pdoc-background: #161719;
+}
+
+:root[data-theme="dark"] .pdoc {
+  --text: #e6e6e3;
+  --muted: #a3a29d;
+  --link: #8cb8e3;
+  --link-hover: #a9cbec;
+  --code: #1f2023;
+  --active: #4a3320;
+  --accent: #1f2023;
+  --accent2: #2e2f33;
+  --nav-hover: rgba(255, 255, 255, 0.05);
+  --name: #8cb8e3;
+  --def: #e6e6e3;
+  --annotation: #a3a29d;
+  --string: #b3c58c;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}

@@ -12,7 +12,7 @@ from torch import Tensor
 
 @dataclass
 class Task:
-    """What differs between node classification and link prediction."""
+    """How node classification differs from link prediction."""
 
     name: str
     metric: str

@@ -38,7 +38,7 @@ def drop_pairs(edge_index: Tensor, pairs: Tensor, num_nodes: int) -> Tensor:
 
 
 def with_degree(data: Any, graph: Tensor) -> Any:
-    """``data`` with one more feature: each node's log degree in ``graph``, standardized."""
+    """``data`` with one more feature: the standardized log degree of each node in ``graph``."""
     degree = torch.bincount(graph[0].cpu(), minlength=data.num_nodes).double().log1p()
     spread = degree.std()
     column = (degree - degree.mean()) / spread if spread > 0 else torch.zeros_like(degree)

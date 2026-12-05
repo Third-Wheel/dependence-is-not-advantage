@@ -20,23 +20,23 @@ def randomize_edges(
 ) -> Tensor:
     """Randomize an undirected simple graph so that every node keeps its degree.
 
-    One double-edge swap is attempted at a time: two edges (a, b) and (c, d)
-    are drawn uniformly, and (a, d), (c, b) or (a, c), (b, d) is proposed with
-    equal probability. A proposal that would create a self-loop, a repeated
-    edge or a ``forbidden`` pair is rejected, and the graph stays as it is for
-    that step. Rejected steps count, which is what makes the chain's
-    stationary distribution uniform over the simple graphs it can reach with
-    these degrees (Fosdick et al., SIAM Review 2018). Applying many swaps at
-    once from one pairing of the edges does not have this property.
+    It attempts one double-edge swap at a time by choosing edges (a, b) and
+    (c, d) uniformly and proposing (a, d), (c, b) or (a, c), (b, d) with equal
+    probability. A proposal that would create a self-loop, a repeated edge or a
+    ``forbidden`` pair is rejected, and the graph stays as it is for that step.
+    Rejected steps count, which is what makes the chain's stationary
+    distribution uniform over the simple graphs it can reach with these degrees
+    (Fosdick et al., SIAM Review 2018). Applying many swaps at once from one
+    pairing of the edges does not have this property.
 
     ``edge_index`` holds both directions of every edge, as PyTorch Geometric
     stores undirected graphs, and so does the result. ``forbidden`` is a
     [2, F] tensor of node pairs that must not become edges, for example the
     held-out pairs of a link-prediction split.
 
-    To train your own model on a randomized graph::
+    To train your own model on a randomized graph:
 
-        data.edge_index = randomize_edges(data.edge_index, data.num_nodes, seed=seed)
+    >>> data.edge_index = randomize_edges(data.edge_index, data.num_nodes, seed=seed)
     """
     pairs, _ = undirected_pairs(edge_index, num_nodes)
     edges = pairs.t().tolist()

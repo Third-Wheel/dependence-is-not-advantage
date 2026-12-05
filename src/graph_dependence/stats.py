@@ -18,8 +18,11 @@ class Estimate(NamedTuple):
     """Mean of the paired differences, with optional endpoints of a 95% t-interval."""
 
     mean: float
+    """Average of the paired differences."""
     low: float | None = None
+    """The lower end of the interval, or ``None`` if there are no intervals."""
     high: float | None = None
+    """The upper end of the interval, or ``None`` if there are no intervals."""
 
 
 def t975(df: int) -> float:

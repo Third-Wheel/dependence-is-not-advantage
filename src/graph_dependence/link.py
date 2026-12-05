@@ -1,4 +1,4 @@
-"""Link prediction: rank held-out links against non-links using node embeddings."""
+"""Link prediction: use node embeddings to rank held-out links against non-links."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ SPLIT_KEYS = {"train", "valid", "test", "valid_neg", "test_neg"}
 
 
 class LinkModel(torch.nn.Module):
-    """The user's encoder, and an MLP scoring a node pair from the product of its embeddings."""
+    """The user's encoder, then an MLP scoring a node pair from the product of its embeddings."""
 
     def __init__(self, encoder: torch.nn.Module, dim: int) -> None:
         super().__init__()
@@ -63,7 +63,7 @@ def link_task(
         return LinkModel(make_model(x.size(1), embedding_dim), embedding_dim)
 
     def loss(model: LinkModel, graph: Tensor, generator: torch.Generator) -> Tensor:
-        # The generator belongs to the seed, so all three graphs see the same pairs.
+        # The generator comes from the seed, so all three graphs use the same pairs.
         if n_hidden:
             order = torch.randperm(train.size(1), generator=generator)
             pos = train_dev[:, order[:n_hidden].to(device)]
@@ -122,7 +122,7 @@ def _resolve_splits(
         notes.append(
             f"built-in split: {VALID_SHARE:.0%} of links for validation and {TEST_SHARE:.0%}"
             f" for test, each ranked against {EVAL_NEGATIVES} shared random non-links."
-            " Pass splits= to use a benchmark's own."
+            " Pass splits= to use the benchmark's own splits."
         )
     missing = SPLIT_KEYS - set(splits)
     if missing:
@@ -179,9 +179,9 @@ def _random_non_edges(
 def rank_metric(pos: Tensor, neg: Tensor, metric: str) -> float:
     """Hits@K or MRR of positive scores against negative scores.
 
-    ``neg`` is one shared set of scores, [M], or one row per positive, [E, K].
-    A negative that ties with a positive is ranked above it, so a model that
-    gives every pair the same score gets no credit.
+    ``neg`` is a single set of scores shared by all positives, [M], or one row
+    per positive, [E, K]. A negative that ties with a positive is ranked above
+    it, so a model that gives every pair the same score gets no credit.
     """
     if neg.dim() == 1:
         ordered = torch.sort(neg).values

@@ -33,16 +33,28 @@ class Report:
     """
 
     scores: dict[str, list[float]]
+    """Test scores by arm: ``real``, ``no_edges``, ``randomized``, and when run,
+    ``no_edges_with_degree``, ``real_with_degree`` and ``real_on_randomized``."""
     metric: str = "score"
+    """Name of the score, shown in the report."""
     task: str | None = None
+    """``"node"`` or ``"link"``."""
     seeds: list[int] | None = None
+    """The seeds, one run per arm each."""
     lrs: tuple[float, ...] | None = None
+    """The learning rates tried for every run."""
     best_epoch: dict[str, list[int]] | None = None
+    """By arm, the epoch in each run with the best validation score."""
     epochs_trained: dict[str, list[int]] | None = None
+    """By arm, the number of epochs each run lasted."""
     chosen_lr: dict[str, list[float]] | None = None
+    """By arm, the learning rate kept for each run."""
     notes: list[str] = field(default_factory=list)
+    """Warnings under the report, including when runs are still improving at ``max_epochs``."""
     run_ids: tuple[Hashable, ...] = ()
+    """The identifier of each run, in the same order as ``scores``."""
     intervals: bool = True
+    """Whether contrasts include 95% paired t-intervals."""
 
     def _compare(self, a: str, b: str) -> Estimate | None:
         if {a, b} <= self.scores.keys():
@@ -66,7 +78,7 @@ class Report:
 
     @property
     def degree_gain(self) -> Estimate | None:
-        """The improvement from giving the edgeless model the original degree feature."""
+        """The improvement from adding the original degree feature to the edgeless model."""
         return self._compare("no_edges_with_degree", "no_edges")
 
     @property
@@ -82,7 +94,7 @@ class Report:
 
     @property
     def test_time_drop(self) -> Estimate | None:
-        """The real-graph model scored on the real and randomized graphs."""
+        """The model trained on the real graph scored on both the real and randomized graphs."""
         return self._compare("real", "real_on_randomized")
 
     def __str__(self) -> str:
@@ -162,7 +174,8 @@ def reading(gain: Estimate, penalty: Estimate, drop: Estimate) -> str:
         text = "the gain interval is above zero, so the graph helps this model."
         if penalty.mean > 0:
             text += (
-                f" Gain is {100 * gain.mean / drop.mean:.0f}% of the drop and penalty is the rest."
+                f" The gain is {100 * gain.mean / drop.mean:.0f}% of the drop,"
+                " while the penalty is the rest."
             )
         return text
     if gain.high < 0:

@@ -27,8 +27,8 @@ def split_drop(
 
     Pass mappings such as ``{seed: score}`` or iterables of ``(run_id, score)``
     pairs. Use IDs such as ``(split, seed)`` when using several splits. All
-    supplied arms need exactly the same IDs; row order does not matter. Use
-    the same metric (higher is better) and held-out examples in each pair.
+    supplied arms must have identical IDs; row order does not matter. Use the
+    same metric (higher is better) and held-out examples in each pair.
 
     Without ``randomized``, the report gives the gain but no drop or penalty.
     ``no_edges_with_degree`` measures the gain from adding the original degree
@@ -36,9 +36,10 @@ def split_drop(
     feature to also measure the gain from edges when degree is held fixed.
     ``real_on_randomized`` is the real-graph model evaluated without retraining.
 
-    By default, report means only. Set ``intervals=True`` for paired t-intervals
-    when the run differences are independent, such as independent seeds on a
-    fixed split. Matching IDs does not make overlapping folds independent.
+    By default, report means only. When the run differences are independent,
+    such as independent seeds on a fixed split, use ``intervals=True`` to get
+    paired t-intervals. Matching IDs does not make overlapping folds
+    independent.
     """
     if real_with_degree is not None and no_edges_with_degree is None:
         raise ValueError("real_with_degree needs no_edges_with_degree for a matched comparison")
@@ -85,7 +86,7 @@ def _scores_by_run(arm: str, rows: ScoreInput[RunID]) -> dict[Hashable, float]:
 
 
 def _unpack(arm: str, row: object) -> tuple[Hashable, object]:
-    """A ``(run_id, score)`` row; strings are not rows even when they have two characters."""
+    """A ``(run_id, score)`` row; even a two-character string is not a row."""
     try:
         if isinstance(row, (str, bytes)):
             raise ValueError

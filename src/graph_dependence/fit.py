@@ -1,4 +1,4 @@
-"""Train one model on one graph, stopping on validation."""
+"""Train one model on one graph until validation performance stops improving."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class Run(NamedTuple):
 def best_fit(
     task: Task, graph: Tensor, seed: int, budget: Budget, keep_state: bool, device: torch.device
 ) -> Run:
-    """Fit once per learning rate and keep the run with the best validation score."""
+    """For each learning rate, fit once and keep the run with the best validation score."""
     fits = [fit(task, graph, seed, lr, budget, keep_state, device) for lr in budget.lrs]
     return max(fits, key=lambda run: run.valid)
 
@@ -105,7 +105,7 @@ def _keep_best(
 
 
 def score_on(task: Task, state: dict[str, Tensor], graph: Tensor, device: torch.device) -> float:
-    """The test score of trained weights read on another graph, without retraining."""
+    """The test score of weights trained on one graph and applied to another, without retraining."""
     model = task.build().to(device)
     model.load_state_dict(state)
     model.eval()

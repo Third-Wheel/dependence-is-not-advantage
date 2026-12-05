@@ -1,0 +1,163 @@
+/* Type and spacing to match the project site. */
+body {
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+
+.pdoc code,
+.pdoc pre,
+.pdoc .signature {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.pdoc h1.modulename {
+  font-family: "STIX Two Text", "Times New Roman", Times, serif;
+  font-weight: 600;
+}
+
+.pdoc .attr,
+.pdoc .classattr .attr {
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+nav.pdoc .home {
+  display: block;
+  color: var(--text);
+  font-family: "STIX Two Text", "Times New Roman", Times, serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+nav.pdoc .package {
+  margin: 0.4rem 0 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+nav.pdoc footer {
+  display: flex;
+  align-items: center;
+  column-gap: 1rem;
+  font-size: 0.9rem;
+}
+
+nav.pdoc footer a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav.pdoc footer a:hover,
+.theme:hover {
+  color: var(--link);
+}
+
+.theme {
+  margin-left: auto;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 0;
+}
+
+.theme svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sun {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sun {
+    display: block;
+  }
+
+  :root:not([data-theme="light"]) .moon {
+    display: none;
+  }
+}
+
+:root[data-theme="dark"] .sun {
+  display: block;
+}
+
+:root[data-theme="dark"] .moon {
+  display: none;
+}
+
+/* Signatures show types and default values in a muted color. */
+.pdoc .signature span[class],
+.pdoc .attr span[class] {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.pdoc .signature span.nb,
+.pdoc .signature span.kc,
+.pdoc .signature span.mi,
+.pdoc .signature span.mf,
+.pdoc .signature span.s1,
+.pdoc .signature span.s2,
+.pdoc .attr span.nb,
+.pdoc .attr span.kc,
+.pdoc .attr span.mi,
+.pdoc .attr span.mf,
+.pdoc .attr span.s1,
+.pdoc .attr span.s2 {
+  color: var(--muted);
+}
+
+.pdoc .signature span.name,
+.pdoc .attr span.name {
+  color: var(--name);
+  font-weight: 600;
+}
+
+nav.pdoc footer {
+  flex-wrap: wrap;
+  white-space: nowrap;
+}
+
+nav.pdoc footer:before {
+  flex-basis: 100%;
+}
+
+/* Code in docstrings uses the project site's colours. */
+.pdoc .docstring .pdoc-code {
+  background: var(--code);
+}
+
+.pdoc .docstring .pdoc-code span[class] {
+  color: inherit;
+  font-style: normal;
+  font-weight: inherit;
+}
+
+.pdoc .docstring .pdoc-code span.k,
+.pdoc .docstring .pdoc-code span.kn,
+.pdoc .docstring .pdoc-code span.kc,
+.pdoc .docstring .pdoc-code span.ow {
+  color: var(--name);
+}
+
+.pdoc .docstring .pdoc-code span.s1,
+.pdoc .docstring .pdoc-code span.s2,
+.pdoc .docstring .pdoc-code span.mi,
+.pdoc .docstring .pdoc-code span.mf {
+  color: var(--string);
+}
+
+.pdoc .docstring .pdoc-code span.c1,
+.pdoc .docstring .pdoc-code span.gp {
+  color: var(--muted);
+}

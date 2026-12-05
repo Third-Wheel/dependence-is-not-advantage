@@ -23,7 +23,7 @@ RUNS = {
     "no_edges_with_degree": "no-edge with degree",
     "real_with_degree": "real-graph with degree",
 }
-# The degree arms reuse the real and empty graphs; only their input features differ.
+# The degree arms use the same real and empty graphs; they differ only in the input features.
 GRAPH_OF = {
     "real": "real",
     "no_edges": "no_edges",
@@ -55,13 +55,15 @@ def gain_penalty(
 ) -> Report:
     """Train one model on the real graph, a randomized graph and no edges, and split the drop.
 
+    Parameters
+    ----------
     make_model
         ``make_model(in_channels, out_channels)`` returns a fresh module whose
         ``forward(x, edge_index)`` gives one row per node, for example
         ``lambda i, o: torch_geometric.nn.GCN(i, 64, num_layers=2, out_channels=o)``.
-        For node classification the rows are class logits. For link prediction
+        For node classification the rows are class logits. For link prediction,
         they are embeddings of size ``embedding_dim``, and a pair is scored by
-        an MLP on the elementwise product of its two embeddings.
+        an MLP on their elementwise product.
     data
         A PyTorch Geometric ``Data`` object, or a dataset holding one. The graph
         must be undirected. Node classification needs ``x``, ``y`` and
@@ -70,17 +72,17 @@ def gain_penalty(
         ``"node"`` or ``"link"``.
     seeds
         How many seeds, or a list of distinct seeds. Arms with the same input
-        features start from the same weights for each seed. Each seed has its
+        features start from the same weights for each seed. Each seed gets its
         own randomized graph.
     lrs
         Learning rates tried for every run; each run keeps the one with the
         best validation score, so the arms get the same tuning effort.
     max_epochs, patience
-        Training stops when validation has not improved for ``patience``
-        epochs. The report names any run still improving at ``max_epochs``.
-        Stopping early is not proof of convergence: a randomized-graph run
-        can sit on a plateau and improve much later, so if its best epoch is
-        small, double ``patience`` and see whether the penalty moves.
+        Training stops after ``patience`` epochs with no improvement on
+        validation. The report names any run still improving at ``max_epochs``.
+        Stopping early is not proof of convergence: a randomized-graph run can
+        sit on a plateau and improve much later, so if its best epoch is small,
+        double ``patience`` and see whether the penalty moves.
     metric
         Node classification: ``"accuracy"`` (default) or a function
         ``(logits, labels) -> float`` in [0, 1], higher better. Link
@@ -97,14 +99,27 @@ def gain_penalty(
         Link prediction only. The share of training links drawn as each
         epoch's positives and removed from message passing for that epoch.
         0 trains on all links while the model reads them.
+    embedding_dim
+        Link prediction only. The width of the output row of each node.
     swaps_per_edge
         Attempted double-edge swaps per edge when randomizing the graph.
     degree_control
-        Train two additional arms, with real edges and with no edges. Both
-        receive the same standardized log-degree feature from the original
-        graph (training links only for link prediction). The report separates
-        the improvement from adding degree to the edgeless model from the
-        gain of adding edges while holding degree fixed.
+        Train two additional arms: one with real edges and one with no edges.
+        Both receive the standardized log-degree feature computed from the
+        original graph (from training links only for link prediction). The
+        report separates the improvement of adding degree to the edgeless model
+        from the improvement of adding edges while degree is fixed.
+    weight_decay
+        Weight decay passed to Adam for every run.
+    device
+        Where to train. Defaults to CUDA, falling back to CPU if CUDA is unavailable.
+    verbose
+        Print one line as each run finishes.
+
+    Returns
+    -------
+    Report
+        Each arm's scores and the contrasts between them.
     """
     if task not in ("node", "link"):
         raise ValueError("task is 'node' or 'link'")
@@ -165,7 +180,7 @@ def _seed_list(seeds: int | Iterable[int]) -> list[int]:
 
 
 def _one_graph(data: Any) -> Any:
-    """The graph itself, when ``data`` is a dataset holding one graph."""
+    """The graph, when ``data`` is a dataset containing a single graph."""
     if not isinstance(data, torch.utils.data.Dataset):
         return data
     if len(data) != 1:  # type: ignore[arg-type]
@@ -182,7 +197,7 @@ def _task_maker(
     embedding_dim: int,
     device: torch.device,
 ) -> Callable[[Any], Task]:
-    """A function from node features to the task, so the degree arms can add a feature."""
+    """A function from node features to the task, allowing degree to be added as a feature."""
     if task == "node":
         return lambda features: node_task(make_model, features, metric, device)
     if metric is not None and not isinstance(metric, str):
