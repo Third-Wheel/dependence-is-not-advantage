@@ -8,7 +8,8 @@ abstract: >-
   Trains a PyTorch Geometric model on the real graph, on degree-preserving
   randomized graphs and with no edges, and reports the gain (what the graph
   adds to the model), the penalty (what wrong edges cost it) and the drop,
-  with 95% intervals paired by seed.
+  with 95% intervals paired by seed. It can add a matched-degree control and
+  compare test scores from other training code.
 authors:
   - family-names: Duggireddy
     given-names: Prahas
