@@ -1,8 +1,73 @@
-# CiteSeer link prediction, Hits@20 (%), means of five seeds; gain_low/gain_high bound the 95% interval paired by seed.
-model epochs real none rand drop gain gain_low gain_high
-GCN 400 51.91 55.52 8.75 83 -3.6 -6.1 -1.1
-GCN 4000 50.24 55.87 22.90 54 -5.6 -8.3 -2.9
-GAT 400 51.60 55.91 4.40 91 -4.3 -5.3 -3.3
-GAT 4000 50.33 56.97 12.00 76 -6.6 -10.9 -2.3
-GraphSAGE 400 55.30 56.53 43.47 21 -1.2 -4.8 2.3
-GraphSAGE 4000 55.69 56.70 47.08 15 -1.0 -5.5 3.5
+gain pen drop cls regime task dataset
+-0.01 0.25 0.24 gat standard node amazon_ratings
+-0.97 -0.18 -1.15 gcn standard node amazon_ratings
+3.07 -2.33 0.74 sage standard node amazon_ratings
+0.20 -14.64 -14.44 gat standard node citeseer
+-0.12 -15.12 -15.24 gcn standard node citeseer
+-0.34 -17.54 -17.88 sage standard node citeseer
+-0.60 -24.02 -24.62 gat standard node computers
+7.70 -25.54 -17.84 gcnR standard node computers
+4.32 -30.80 -26.48 sageR standard node computers
+-1.40 -16.82 -18.22 gat standard node cora
+-0.78 -20.60 -21.38 gcn standard node cora
+-2.00 -21.80 -23.80 sage standard node cora
+3.28 -36.22 -32.94 gatR standard node cs
+1.54 -58.06 -56.52 gcnR standard node cs
+0.94 -46.22 -45.28 sageR standard node cs
+16.01 -1.55 14.46 gat standard node minesweeper
+18.31 -0.93 17.38 gcn standard node minesweeper
+18.19 -0.96 17.23 sage standard node minesweeper
+5.86 -42.46 -36.60 gatR standard node photo
+5.48 -48.56 -43.08 gcnR standard node photo
+3.86 -49.68 -45.82 sageR standard node photo
+0.84 -12.18 -11.34 gat standard node pubmed
+-1.66 -14.56 -16.22 gcn standard node pubmed
+-1.70 -12.26 -13.96 sage standard node pubmed
+31.76 -17.44 14.32 gat standard node roman_empire
+29.62 -18.56 11.06 gcn standard node roman_empire
+34.57 -19.78 14.80 sage standard node roman_empire
+5.11 -8.21 -3.09 gatR standard node tolokers
+4.17 -8.01 -3.84 gcnR standard node tolokers
+7.26 -8.15 -0.90 sage standard node tolokers
+-5.63 -16.26 -21.89 gat unreg link citeseer
+-5.80 -15.69 -21.49 gcn unreg link citeseer
+2.07 -30.07 -28.00 sage unreg link citeseer
+1.15 -47.44 -46.29 gat unreg link computers
+1.10 -24.67 -23.57 gcn unreg link computers
+26.79 -56.27 -29.48 sageR unreg link computers
+-2.77 -24.24 -27.01 gat unreg link cora
+-2.46 -6.55 -9.02 gcn unreg link cora
+-7.80 -30.15 -37.95 sage unreg link cora
+3.24 -56.04 -52.80 gat unreg link photo
+-0.11 -35.93 -36.03 gcn unreg link photo
+17.23 -63.27 -46.04 sageR unreg link photo
+13.49 -50.70 -37.21 gatR unreg link pubmed
+-1.16 -40.23 -41.39 gcn unreg link pubmed
+14.55 -26.80 -12.24 sageR unreg link pubmed
+1.95 -0.78 1.17 gat unreg node amazon_ratings
+0.24 -2.48 -2.23 gcn unreg node amazon_ratings
+0.87 -0.96 -0.10 sage unreg node amazon_ratings
+0.80 -7.52 -6.72 gat unreg node citeseer
+-0.58 -10.30 -10.88 gcn unreg node citeseer
+0.00 -10.52 -10.52 sage unreg node citeseer
+-0.64 -7.72 -8.36 gat unreg node cora
+-2.50 -12.04 -14.54 gcn unreg node cora
+-2.52 -11.60 -14.12 sage unreg node cora
+1.76 -36.70 -34.94 gatR unreg node cs
+0.74 -34.20 -33.46 gcn unreg node cs
+0.68 -34.16 -33.48 sage unreg node cs
+5.73 -1.20 4.53 gat unreg node minesweeper
+18.23 2.51 20.74 gcn unreg node minesweeper
+19.55 -0.31 19.24 sage unreg node minesweeper
+6.28 -40.94 -34.66 gatR unreg node photo
+-0.50 -33.32 -33.82 gcn unreg node photo
+0.54 -34.04 -33.50 sage unreg node photo
+1.48 -9.06 -7.58 gat unreg node pubmed
+-1.36 -10.56 -11.92 gcn unreg node pubmed
+-0.52 -9.34 -9.86 sage unreg node pubmed
+30.12 -15.56 14.56 gat unreg node roman_empire
+32.48 -15.15 17.34 gcn unreg node roman_empire
+33.79 -14.35 19.44 sage unreg node roman_empire
+4.36 -9.44 -5.08 gatR unreg node tolokers
+3.71 -9.41 -5.69 gcnR unreg node tolokers
+6.24 -9.95 -3.71 sageR unreg node tolokers

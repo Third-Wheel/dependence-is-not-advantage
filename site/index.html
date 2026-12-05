@@ -3,46 +3,79 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Dependence Is Not Advantage: What a Graph-Randomization Drop Measures</title>
+    <title>
+      Dependence Is Not Advantage: What Edge Randomization Measures in GNNs
+    </title>
     <meta
       name="description"
-      content="When a graph neural network's score drops after its edges are randomized, the drop is the sum of what the graph adds to the model and what wrong edges cost it. Only the first says whether the graph helps."
+      content="When a graph neural network scores lower after its edges are randomized, the drop adds the benefit of real edges to the cost of random edges. Training the same model without edges separates the two."
     />
     <meta name="author" content="Prahas Duggireddy" />
-    <meta name="citation_title" content="Dependence Is Not Advantage: What a Graph-Randomization Drop Measures" />
+    <meta
+      name="citation_title"
+      content="Dependence Is Not Advantage: What Edge Randomization Measures in GNNs"
+    />
     <meta name="citation_author" content="Prahas Duggireddy" />
     <meta name="citation_publication_date" content="2026" />
     <meta
       name="citation_pdf_url"
       content="https://third-wheel.github.io/dependence-is-not-advantage/dependence-is-not-advantage.pdf"
     />
-    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#161719" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#161719"
+      media="(prefers-color-scheme: dark)"
+    />
     <meta property="og:type" content="article" />
     <meta property="og:title" content="Dependence Is Not Advantage" />
     <meta
       property="og:description"
-      content="A drop after randomizing a graph's edges is gain plus penalty. Only the gain says whether the graph helps."
+      content="A drop after rewiring is gain plus penalty. Only the gain shows what the real edges add."
     />
-    <meta property="og:url" content="https://third-wheel.github.io/dependence-is-not-advantage/" />
-    <meta property="og:image" content="https://third-wheel.github.io/dependence-is-not-advantage/figure-1.png" />
+    <meta
+      property="og:url"
+      content="https://third-wheel.github.io/dependence-is-not-advantage/"
+    />
+    <meta
+      property="og:image"
+      content="https://third-wheel.github.io/dependence-is-not-advantage/figure-1.png"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="canonical" href="https://third-wheel.github.io/dependence-is-not-advantage/" />
+    <link
+      rel="canonical"
+      href="https://third-wheel.github.io/dependence-is-not-advantage/"
+    />
     <link rel="author" href="https://orcid.org/0009-0008-6106-0759" />
     <link rel="me" href="https://orcid.org/0009-0008-6106-0759" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        const theme = localStorage.getItem("theme");
+        if (theme) document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "ScholarlyArticle",
-        "headline": "Dependence Is Not Advantage: What a Graph-Randomization Drop Measures",
+        "headline": "Dependence Is Not Advantage: What Edge Randomization Measures in GNNs",
         "datePublished": "2026",
         "author": {
           "@type": "Person",
           "name": "Prahas Duggireddy",
           "sameAs": "https://orcid.org/0009-0008-6106-0759",
-          "affiliation": { "@type": "Organization", "name": "Third Wheel", "url": "https://thirdwheel.ai/" }
+          "affiliation": {
+            "@type": "Organization",
+            "name": "Third Wheel",
+            "url": "https://thirdwheel.ai/"
+          }
         },
         "url": "https://third-wheel.github.io/dependence-is-not-advantage/",
         "encoding": {
@@ -54,39 +87,87 @@
     </script>
   </head>
   <body>
-    <header class="top">
-      <a class="org" href="https://thirdwheel.ai/">Third Wheel</a>
-      <nav>
-        <a href="dependence-is-not-advantage.pdf">Paper</a>
-        <a href="https://github.com/Third-Wheel/dependence-is-not-advantage">Code</a>
-        <a href="https://pypi.org/project/graph-dependence/">PyPI</a>
-      </nav>
+    <header class="bar">
+      <div class="top">
+        <a class="org" href="https://thirdwheel.ai/">Third Wheel</a>
+        <nav>
+          <a
+            href="https://www.alphaxiv.org/abs/2608.dependence-is-not-advantage"
+            >Paper</a
+          >
+          <a href="api/">Docs</a>
+          <a href="https://github.com/Third-Wheel/dependence-is-not-advantage"
+            >Code</a
+          >
+          <a href="https://pypi.org/project/graph-dependence/">PyPI</a>
+          <button
+            class="theme"
+            type="button"
+            aria-label="Switch between light and dark mode"
+          >
+            <svg
+              class="moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+            <svg
+              class="sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              />
+            </svg>
+          </button>
+        </nav>
+      </div>
     </header>
 
     <main>
       <section class="title">
         <h1>Dependence Is Not Advantage</h1>
-        <p class="subtitle">What a graph-randomization drop measures</p>
+        <p class="subtitle">What edge randomization measures in GNNs</p>
         <p class="byline">
-          <a href="https://orcid.org/0009-0008-6106-0759">Prahas Duggireddy</a> · Third Wheel · 2026
+          <a href="https://orcid.org/0009-0008-6106-0759">Prahas Duggireddy</a>
+          · Third Wheel · 2026
         </p>
         <p class="actions">
-          <a class="button" href="dependence-is-not-advantage.pdf">Read the paper (PDF)</a>
+          <a
+            class="button"
+            href="https://www.alphaxiv.org/abs/2608.dependence-is-not-advantage"
+            >Read the paper</a
+          >
           <a class="button quiet" href="#use">Use the package</a>
         </p>
       </section>
 
       <section class="prose lede">
         <p>
-          Many graphs that graph neural networks read are expensive to build: a predicted structure for
-          every protein, a curated interaction network, a knowledge graph. To show that the graph is worth
-          it, applied papers often randomize its edges, keeping every node's degree, and report how far the
-          score drops.
+          A standard way to test whether a graph neural network makes use of its
+          graph is to rerun the training on randomly rewired edges and see how
+          much the score drops. A targeted screen of 13 papers that
+          randomized their input edges found that 10 of them took
+          a drop in performance as evidence that the graph matters. Only
+          1 of the 10 also retrained the
+          same model with no edges.
         </p>
         <p>
-          The test comes from network science, where nothing is trained on the randomized copies. In a
-          trained model the drop is the sum of two different things, and it takes one more run, the same
-          model with no edges, to tell them apart.
+          That one extra run divides the drop into two parts. Real edges can
+          help the model, but random edges can hurt more than having no edges.
+          Almost all of a large drop can come from the second.
         </p>
       </section>
 
@@ -100,129 +181,231 @@
         <div class="term gain">
           <span class="name">gain</span>
           <span class="def">real graph − no edges</span>
-          <span class="gloss">what the graph adds to the model</span>
+          <span class="gloss">what real edges add</span>
         </div>
         <span class="op">+</span>
         <div class="term penalty">
           <span class="name">penalty</span>
           <span class="def">no edges − randomized graph</span>
-          <span class="gloss">what wrong edges cost it</span>
+          <span class="gloss">what random edges cost</span>
         </div>
       </section>
 
+      <section class="prose">
+        <h2>Two layers, two rankings</h2>
+        <p>
+          On Coauthor-CS, a graph attention network (GAT) drops 40.86
+          accuracy points when retrained on a degree-preserving rewire but only
+          beats training without edges by 0.04 points. Giving the
+          layer a separate weight for a node's own features, apart from the one
+          for its neighbors, cuts the drop to 7.92 points and
+          raises the gain to 3.32.
+        </p>
+        <table class="scores">
+          <caption>
+            Test accuracy (%) on Coauthor-CS for GAT with a shared or a separate
+            self weight, mean of five seeds on the first split. Both versions
+            train on the same rewires.
+          </caption>
+          <thead>
+            <tr>
+              <th>Self weight</th>
+              <th>Real</th>
+              <th>No edges</th>
+              <th>Rewired</th>
+              <th>Gain</th>
+              <th>Drop</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Shared</td>
+              <td>88.86</td>
+              <td>88.82</td>
+              <td>48.00</td>
+              <td>0.04</td>
+              <td><b>40.86</b></td>
+            </tr>
+            <tr>
+              <td>Separate</td>
+              <td>91.42</td>
+              <td>88.10</td>
+              <td>83.50</td>
+              <td><b>3.32</b></td>
+              <td>7.92</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Ranked by drop, the shared-weight layer seems more dependent on the
+          graph. Ranked by gain, the separate-weight layer benefits more from
+          the graph.
+        </p>
+      </section>
+
       <figure class="wide">
-        <picture>
-          <source srcset="figure-1-dark.svg" media="(prefers-color-scheme: dark)" />
-          <img
+        <img
+          class="fig-light"
           src="figure-1.svg"
-          width="894"
-          height="403"
-          alt="Test Hits@20 of six models on CiteSeer link prediction with the real graph, a degree-preserving randomized graph and no edges. Drops run from 15% to 91%; every gain is negative."
+          width="348"
+          height="288"
+          alt="Scatter plot of the change in gain against the change in drop after adding a separate self weight, one point per matched comparison of GCN, GAT and GraphSAGE layers. Most points lie below the diagonal; 19 reversals are marked in black."
         />
-        </picture>
+        <img
+          class="fig-dark"
+          src="figure-1-dark.svg"
+          width="348"
+          height="288"
+          alt="Scatter plot of the change in gain against the change in drop after adding a separate self weight, one point per matched comparison of GCN, GAT and GraphSAGE layers. Most points lie below the diagonal; 19 reversals are marked in black."
+        />
         <figcaption>
-          <strong>Six drops, no gain.</strong> GCN, GAT and GraphSAGE trained for link prediction on
-          CiteSeer with the real graph, a degree-preserving randomized graph and no edges (means of five
-          seeds). The grey bar is the drop. Drops run from 15% to 91%, yet every model scores higher with
-          no edges than with the real graph, so the drop is all penalty. Comparing drops would rank GAT
-          far above GraphSAGE in using the graph; neither uses it.
+          <strong>A smaller penalty can reverse the ranking.</strong> Each point
+          compares a GCN, GAT or GraphSAGE layer with the same layer given a
+          separate self weight, on the same task, split and regularization
+          setting (72 comparisons across node classification and link
+          prediction). The penalty falls below the diagonal. The shaded
+          quadrants are where gain and drop go in opposite directions. Black
+          markers are those 19 reversals where both paired 95% intervals
+          exclude zero.
         </figcaption>
       </figure>
 
       <section class="prose">
-        <h2>A protein-interaction model</h2>
         <p>
-          DeepGNHV predicts which human and virus proteins interact, reading a graph of each protein's
-          residues built from its predicted structure. Its authors report that AUPRC falls by 16.1 points
-          when the graph is randomized. When we retrain it, the residue-contact graph adds 1.4 points over
-          self-loops on viruses unseen in training, and nothing consistent on viruses it has seen. On those
-          seen viruses, scoring the trained model on a randomized graph without retraining costs 44.3
-          points, against 1.3 when the model is retrained: a different measurement that answers a
-          different question.
+          In 62 of 72 comparisons the separate self weight
+          lowered the penalty with a paired interval below zero, and in none did
+          it raise it. In a fixed one-hop probe, adding rewired neighbor
+          messages to a node's scaled feature vector is much more harmful than
+          scaling alone. So random neighbors can cost accuracy before any GNN
+          weights are learned.
+        </p>
+
+        <h2>What an edgeless model can still use</h2>
+        <p>
+          Removing edges from the layers does not necessarily remove the graph
+          from the pipeline. Degree features, graph embeddings and
+          post-processing such as a spatial label vote all encode information
+          about the graph.
+        </p>
+        <p>
+          CGMega uses a protein interaction network to rank cancer genes. Given
+          each gene's degree, the edgeless model recovers 94% of the
+          gain from real edges (87 to 101%), and when both models use
+          degree, the real edges add +0.006 average precision
+          (−0.015 to +0.027). For MNGCL, by contrast, degree recovers the
+          majority of its gain (86%), but its real edges still add
+          +0.050 AUPRC (+0.039 to +0.063), even when both models get
+          degree.
+        </p>
+        <p>
+          In spatial clustering of brain tissue, GraphST's label vote among
+          neighboring spots recovers 75% of the improvement over
+          not using space at all. Keeping the vote fixed, GraphST's encoder
+          edges add 0.044 adjusted Rand index (−0.024 to +0.130).
         </p>
 
         <h2>Which comparison answers your question</h2>
         <table class="questions">
           <thead>
-            <tr><th>If you want to know</th><th>compare</th></tr>
+            <tr>
+              <th>If you want to know</th>
+              <th>compare</th>
+            </tr>
           </thead>
           <tbody>
             <tr>
-              <td>whether the graph is worth building</td>
-              <td>the model with the graph against the best model without it</td>
+              <td>whether the graph is worth collecting</td>
+              <td>
+                the model with the graph against the strongest model without it
+              </td>
             </tr>
             <tr>
-              <td>whether this model uses the graph</td>
-              <td>the same model trained with the real graph and with no edges: the <b>gain</b></td>
+              <td>whether this model uses the real edges</td>
+              <td>
+                the same model trained with the real graph and with no edges:
+                the <b>gain</b>
+              </td>
+            </tr>
+            <tr>
+              <td>whether the edges add more than degree</td>
+              <td>the same two runs, with the same degree feature in both</td>
             </tr>
             <tr>
               <td>whether the wiring matters beyond the degrees</td>
-              <td>the real graph against a degree-preserving randomized graph: the <b>drop</b></td>
+              <td>
+                the real graph against a degree-preserving randomized graph: the
+                <b>drop</b>
+              </td>
             </tr>
             <tr>
               <td>whether a trained model survives errors in its graph</td>
-              <td>the trained model, tested on a perturbed graph without retraining</td>
+              <td>
+                the trained model, tested on a perturbed graph without
+                retraining
+              </td>
             </tr>
           </tbody>
         </table>
-        <p>
-          The penalty depends on the layer and on how long the model trains. Giving GCN or GAT a separate
-          weight for each node's own features cut the penalty by 17 to 42 points in link prediction on Cora,
-          CiteSeer and PubMed, and training ten times longer cut GCN's penalty on CiteSeer from 45 to 33 points. A drop
-          compared across architectures or training budgets therefore says little about the graph.
-        </p>
       </section>
 
       <section class="prose" id="use">
         <h2>Measure the gain for your model</h2>
         <p>
-          <code>graph-dependence</code> trains a PyTorch Geometric model on the real graph, on
-          degree-preserving randomized graphs and with no edges, from the same initialization and with the
-          same learning-rate search, and reports the gain, the penalty and the drop with 95% intervals
-          paired by seed.
+          <code>graph-dependence</code> trains a PyTorch Geometric model on the
+          real graph, a graph with no edges and a degree-preserving rewire,
+          using the same initialization and learning-rate search. It reports
+          gain, penalty and drop, along with paired intervals. When
+          <code>degree_control=True</code> it also trains with and without
+          edges, giving both the same degree feature.
         </p>
-        <pre><code>pip install graph-dependence</code></pre>
-        <pre><code>from torch_geometric.datasets import Planetoid
-from torch_geometric.nn import GCN
+        <pre><code>pip install graph-dependence==0.3.0</code></pre>
+        <pre class="python"><code><span class="kn">from</span><span class="w"> </span><span class="nn">torch_geometric.datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Planetoid</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">torch_geometric.nn</span><span class="w"> </span><span class="kn">import</span> <span class="n">GCN</span>
 
-from graph_dependence import gain_penalty
-
-
-def make_model(in_channels, out_channels):
-    return GCN(in_channels, 64, num_layers=2, out_channels=out_channels, dropout=0.5)
+<span class="kn">from</span><span class="w"> </span><span class="nn">graph_dependence</span><span class="w"> </span><span class="kn">import</span> <span class="n">gain_penalty</span>
 
 
-data = Planetoid("data", "Cora")[0]
-report = gain_penalty(make_model, data, "node", seeds=5)
-print(report)</code></pre>
-        <pre class="output"><code>node classification, accuracy on a 0-100 scale, 5 seeds
+<span class="k">def</span><span class="w"> </span><span class="nf">make_model</span><span class="p">(</span><span class="n">in_channels</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">GCN</span><span class="p">(</span><span class="n">in_channels</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="n">num_layers</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">out_channels</span><span class="o">=</span><span class="n">out_channels</span><span class="p">,</span> <span class="n">dropout</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+
+
+<span class="n">data</span> <span class="o">=</span> <span class="n">Planetoid</span><span class="p">(</span><span class="s2">&quot;data&quot;</span><span class="p">,</span> <span class="s2">&quot;Cora&quot;</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">report</span> <span class="o">=</span> <span class="n">gain_penalty</span><span class="p">(</span><span class="n">make_model</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="s2">&quot;node&quot;</span><span class="p">,</span> <span class="n">seeds</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">degree_control</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">report</span><span class="p">)</span>
+</code></pre>
+        <pre class="output"><code>node classification, accuracy on a 0-100 scale, 5 paired seeds
 learning rate chosen for each run on validation from (0.01, 0.001)
 
-                   real graph     no edges   randomized
-score                    79.7         55.0         27.7
-best epoch                 12          319           45
-epochs trained           1012         1319         1045
+                  real graph     no edges   randomized no edges+deg     real+deg
+score                   79.7         55.0         27.7         55.2         80.7
+best epoch                12          319           45          208           22
+epochs trained          1012         1319         1045         1208         1022
 
-                                            mean   95% interval
-gain            real - no edges            +24.7   [+22.9, +26.4]
-penalty         no edges - randomized      +27.3   [+24.5, +30.2]
-drop            real - randomized          +52.0   [+48.5, +55.4]
-
-The drop is 65% of the real-graph score. Across seeds the randomized-graph
-scores range from 25.7 to 31.0.
+                                               mean   95% t-interval
+gain              real - no edges             +24.7   [+22.9, +26.4]
+penalty           no edges - randomized       +27.3   [+24.5, +30.2]
+drop              real - randomized           +52.0   [+48.5, +55.4]
+degree gain       no edges+deg - no edges      +0.2   [-0.9, +1.2]
+gain with degree  real+deg - no edges+deg     +25.5   [+24.2, +26.8]
 
 Reading: the gain interval is above zero, so the graph helps this model. Gain is
-47% of the drop and penalty is the rest.</code></pre>
+47% of the drop and penalty is the rest.
+
+The degree gain is 1% of the original gain.</code></pre>
         <p>
-          If you train the model with your own code, <code>randomize_edges</code> draws the randomized
-          graphs and <code>split_drop</code> turns your scores into the same report. The
-          <a href="https://github.com/Third-Wheel/dependence-is-not-advantage#readme">README</a> covers
-          link prediction, test-time drops and how to read the report.
+          If you train with your own code, use <code>randomize_edges</code> to
+          draw the rewired graphs and <code>split_drop</code> to turn matched
+          scores into the report. The
+          <a
+            href="https://github.com/Third-Wheel/dependence-is-not-advantage#readme"
+            >README</a
+          >
+          covers link prediction, test-time drops and how to read the report.
         </p>
 
         <h2>Cite</h2>
         <pre><code>@misc{duggireddy2026dependence,
-  title  = {Dependence Is Not Advantage: What a Graph-Randomization Drop Measures},
+  title  = {Dependence Is Not Advantage: What Edge Randomization Measures in {GNNs}},
   author = {Duggireddy, Prahas},
   year   = {2026},
   note   = {Preprint},
@@ -233,7 +416,20 @@ Reading: the gain interval is above zero, so the graph helps this model. Gain is
 
     <footer>
       <a href="https://thirdwheel.ai/">Third Wheel</a> · Irvine, USA ·
-      <a href="mailto:prahasduggireddy@thirdwheel.ai">prahasduggireddy@thirdwheel.ai</a>
+      <a href="mailto:prahasduggireddy@thirdwheel.ai"
+        >prahasduggireddy@thirdwheel.ai</a
+      >
     </footer>
+    <script>
+      document.querySelector(".theme").addEventListener("click", () => {
+        const root = document.documentElement;
+        const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;
+        const current = root.dataset.theme || (systemDark ? "dark" : "light");
+        root.dataset.theme = current === "dark" ? "light" : "dark";
+        try {
+          localStorage.setItem("theme", root.dataset.theme);
+        } catch {}
+      });
+    </script>
   </body>
 </html>
