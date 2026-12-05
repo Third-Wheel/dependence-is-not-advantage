@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-import copy
-import math
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import torch
-import torch.nn.functional as F
 from torch import Tensor
 
-from .randomize import both_directions, drop_pairs, randomize_edges, undirected_pairs
-from .report import ARMS, LABELS, Report, seed_note
+from .fit import Budget, Run, best_fit, score_on
+from .graph import with_degree
+from .link import link_task
+from .node import node_task
+from .randomize import randomize_edges
+from .report import ARMS, LABEL_WIDTH, LABELS, Report, seed_note
+from .task import Task
 
 RUNS = {
     "real": "real-graph",
@@ -22,298 +23,14 @@ RUNS = {
     "no_edges_with_degree": "no-edge with degree",
     "real_with_degree": "real-graph with degree",
 }
-
-# The built-in link-prediction split, used when no ``splits`` are passed.
-VALID_SHARE = 0.05
-TEST_SHARE = 0.10
-EVAL_NEGATIVES = 1000  # shared non-links that every validation (or test) link is ranked against
-SPLIT_SEED = 0
-
-
-def _random_non_edges(
-    pairs: Tensor, num_nodes: int, count: int, generator: torch.Generator
-) -> Tensor:
-    """``count`` distinct node pairs that are not edges, drawn uniformly."""
-    taken = set((pairs[0] * num_nodes + pairs[1]).tolist())
-    if count > num_nodes * (num_nodes - 1) // 2 - len(taken):
-        raise ValueError("the graph has too few non-edges to draw evaluation negatives from")
-    found: list[int] = []
-    while len(found) < count:
-        u, v = torch.randint(num_nodes, (2, 2 * count), generator=generator)
-        lo, hi = torch.minimum(u, v), torch.maximum(u, v)
-        for k in (lo * num_nodes + hi)[lo != hi].tolist():
-            if k not in taken and len(found) < count:
-                taken.add(k)
-                found.append(k)
-    keys = torch.tensor(found)
-    return torch.stack([keys // num_nodes, keys % num_nodes])
-
-
-def _link_split(pairs: Tensor, num_nodes: int) -> dict[str, Tensor]:
-    """A fixed random split of the edges, with shared random non-links to rank against."""
-    g = torch.Generator().manual_seed(SPLIT_SEED)
-    order = torch.randperm(pairs.size(1), generator=g)
-    n_valid = max(1, round(VALID_SHARE * pairs.size(1)))
-    n_test = max(1, round(TEST_SHARE * pairs.size(1)))
-    negatives = _random_non_edges(pairs, num_nodes, 2 * EVAL_NEGATIVES, g)
-    return {
-        "valid": pairs[:, order[:n_valid]],
-        "test": pairs[:, order[n_valid : n_valid + n_test]],
-        "train": pairs[:, order[n_valid + n_test :]],
-        "valid_neg": negatives[:, :EVAL_NEGATIVES],
-        "test_neg": negatives[:, EVAL_NEGATIVES:],
-    }
-
-
-# ----------------------------------------------------------------- metrics
-
-
-def _accuracy(logits: Tensor, y: Tensor) -> float:
-    return float((logits.argmax(dim=1) == y).float().mean())
-
-
-def _rank_metric(pos: Tensor, neg: Tensor, metric: str) -> float:
-    """Hits@K or MRR of positive scores against negative scores.
-
-    ``neg`` is one shared set of scores, [M], or one row per positive, [E, K].
-    A negative that ties with a positive is ranked above it, so a model that
-    gives every pair the same score gets no credit.
-    """
-    if neg.dim() == 1:
-        ordered = torch.sort(neg).values
-        rank = 1 + neg.numel() - torch.searchsorted(ordered, pos, right=False)
-    else:
-        rank = 1 + (neg >= pos.unsqueeze(1)).sum(dim=1)
-    if metric == "mrr":
-        return float((1.0 / rank).mean())
-    return float((rank <= int(metric.removeprefix("hits@"))).float().mean())
-
-
-# ------------------------------------------------------------------- tasks
-
-
-@dataclass
-class _Task:
-    """What differs between node classification and link prediction."""
-
-    name: str
-    metric: str
-    graph: Tensor  # the real message-passing graph, both directions
-    forbidden: Tensor | None  # pairs the randomized graph must not contain
-    build: Callable[[], torch.nn.Module]
-    loss: Callable[[Any, Tensor, torch.Generator], Tensor]
-    score: Callable[[Any, Tensor, str], float]
-    clip: bool
-    notes: list[str]
-
-
-def _node_task(
-    make_model: Callable, data: Any, metric: str | Callable | None, device: torch.device
-) -> _Task:
-    for name in ("x", "y", "train_mask", "val_mask", "test_mask"):
-        if getattr(data, name, None) is None:
-            raise ValueError(f"node classification needs data.{name}")
-    masks = {"train": data.train_mask, "valid": data.val_mask, "test": data.test_mask}
-    if any(m.dim() != 1 for m in masks.values()):
-        raise ValueError(
-            "the masks hold several splits; pick one, e.g. data.train_mask = data.train_mask[:, 0]"
-        )
-    pairs, loops = undirected_pairs(data.edge_index, data.num_nodes)
-    x, y = data.x.to(device), data.y.to(device)
-    masks = {k: m.to(device) for k, m in masks.items()}
-    measure = metric if callable(metric) else _accuracy
-    if not (metric is None or callable(metric) or metric == "accuracy"):
-        raise ValueError(
-            "node classification: metric is 'accuracy' or a function (logits, labels) -> float"
-        )
-    classes = int(y.max()) + 1
-
-    def loss(model: torch.nn.Module, graph: Tensor, _: torch.Generator) -> Tensor:
-        return F.cross_entropy(model(x, graph)[masks["train"]], y[masks["train"]])
-
-    def score(model: torch.nn.Module, graph: Tensor, split: str) -> float:
-        return float(measure(model(x, graph)[masks[split]], y[masks[split]]))
-
-    return _Task(
-        name="node classification",
-        metric=getattr(metric, "__name__", "accuracy"),
-        graph=both_directions(pairs),
-        forbidden=None,
-        build=lambda: make_model(x.size(1), classes),
-        loss=loss,
-        score=score,
-        clip=False,
-        notes=[f"{loops} self-loops were removed from all three graphs."] if loops else [],
-    )
-
-
-class _LinkModel(torch.nn.Module):
-    """The user's encoder, and an MLP scoring a node pair from the product of its embeddings."""
-
-    def __init__(self, encoder: torch.nn.Module, dim: int) -> None:
-        super().__init__()
-        self.encoder = encoder
-        self.head = torch.nn.Sequential(
-            torch.nn.Linear(dim, dim),
-            torch.nn.ReLU(),
-            torch.nn.Linear(dim, dim),
-            torch.nn.ReLU(),
-            torch.nn.Linear(dim, 1),
-        )
-
-    def pair_scores(self, z: Tensor, pairs: Tensor) -> Tensor:
-        """Scores for pairs given as [2, M], or as [E, K, 2] with K pairs per row."""
-        if pairs.dim() == 3:
-            return self.head(z[pairs[..., 0]] * z[pairs[..., 1]]).squeeze(-1)
-        return self.head(z[pairs[0]] * z[pairs[1]]).squeeze(-1)
-
-
-def _link_task(
-    make_model: Callable,
-    data: Any,
-    metric: str | None,
-    splits: dict[str, Tensor] | None,
-    hide_targets: float,
-    embedding_dim: int,
-    device: torch.device,
-) -> _Task:
-    if getattr(data, "x", None) is None:
-        raise ValueError("link prediction needs node features in data.x")
-    metric = metric or "hits@20"
-    if not (metric == "mrr" or (metric.startswith("hits@") and metric[5:].isdigit())):
-        raise ValueError("link prediction: metric is 'hits@K' or 'mrr'")
-    if not 0 <= hide_targets < 1:
-        raise ValueError("hide_targets is the share of training links hidden each epoch, in [0, 1)")
-    n = data.num_nodes
-    notes = []
-    loops = 0
-    if splits is None:
-        pairs, loops = undirected_pairs(data.edge_index, n)
-        splits = _link_split(pairs, n)
-        notes.append(
-            f"built-in split: {VALID_SHARE:.0%} of links for validation and {TEST_SHARE:.0%}"
-            f" for test, each ranked against {EVAL_NEGATIVES} shared random non-links."
-            " Pass splits= to use a benchmark's own."
-        )
-    missing = {"train", "valid", "test", "valid_neg", "test_neg"} - set(splits)
-    if missing:
-        raise ValueError(f"splits is missing {sorted(missing)}")
-    loops += int((splits["train"][0] == splits["train"][1]).sum())
-    if loops:
-        notes.append(f"{loops} self-loops were removed from all three graphs.")
-    train, _ = undirected_pairs(both_directions(splits["train"]), n)
-    held_out = [splits[k] for k in ("valid", "test")]
-    # Negatives are [2, M] when shared, or [E, K, 2] with K per positive.
-    for k in ("valid_neg", "test_neg"):
-        shared = splits[k].dim() == 2
-        held_out.append(splits[k] if shared else splits[k].reshape(-1, 2).t())
-    x = data.x.to(device)
-    train_dev = train.to(device)
-    held = {k: v.to(device) for k, v in splits.items() if k != "train"}
-    n_hidden = max(1, round(hide_targets * train.size(1))) if hide_targets else 0
-
-    def build() -> torch.nn.Module:
-        return _LinkModel(make_model(x.size(1), embedding_dim), embedding_dim)
-
-    def loss(model: _LinkModel, graph: Tensor, generator: torch.Generator) -> Tensor:
-        # The generator belongs to the seed, so all three graphs see the same pairs.
-        if n_hidden:
-            order = torch.randperm(train.size(1), generator=generator)
-            pos = train_dev[:, order[:n_hidden].to(device)]
-            graph = drop_pairs(graph, pos, n)
-        else:
-            pos = train_dev
-        neg = torch.randint(n, (2, pos.size(1)), generator=generator).to(device)
-        z = model.encoder(x, graph)
-        out = torch.cat([model.pair_scores(z, pos), model.pair_scores(z, neg)])
-        target = torch.cat([torch.ones(pos.size(1)), torch.zeros(neg.size(1))])
-        return F.binary_cross_entropy_with_logits(out, target.to(device))
-
-    def score(model: _LinkModel, graph: Tensor, split: str) -> float:
-        z = model.encoder(x, graph)
-        return _rank_metric(
-            model.pair_scores(z, held[split]),
-            model.pair_scores(z, held[f"{split}_neg"]),
-            metric,
-        )
-
-    return _Task(
-        name="link prediction",
-        metric=metric,
-        graph=both_directions(train),
-        forbidden=torch.cat([p.cpu() for p in held_out], dim=1),
-        build=build,
-        loss=loss,
-        score=score,
-        clip=True,
-        notes=notes,
-    )
-
-
-def _with_degree(data: Any, graph: Tensor) -> Any:
-    """``data`` with one more feature: each node's log degree in ``graph``, standardized."""
-    degree = torch.bincount(graph[0].cpu(), minlength=data.num_nodes).double().log1p()
-    spread = degree.std()
-    column = (degree - degree.mean()) / spread if spread > 0 else torch.zeros_like(degree)
-    out = copy.copy(data)
-    out.x = torch.cat([data.x, column.to(data.x.dtype).unsqueeze(1).to(data.x.device)], dim=1)
-    return out
-
-
-# ---------------------------------------------------------------- training
-
-
-class _Run(NamedTuple):
-    valid: float
-    test: float
-    epoch: int  # the epoch with the best validation score
-    trained: int  # how many epochs the run lasted
-    converged: bool
-    state: dict[str, Tensor] | None
-
-
-def _fit(
-    task: _Task,
-    graph: Tensor,
-    seed: int,
-    lr: float,
-    weight_decay: float,
-    max_epochs: int,
-    patience: int,
-    keep_state: bool,
-    device: torch.device,
-) -> _Run:
-    """Train one model on one graph; the test score is read once, at the best validation epoch."""
-    torch.manual_seed(seed)  # the same initialization on all three graphs
-    model = task.build().to(device)
-    generator = torch.Generator().manual_seed(seed)
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
-    best = _Run(-math.inf, math.nan, 0, 0, False, None)
-    for epoch in range(1, max_epochs + 1):
-        model.train()
-        optimizer.zero_grad()
-        loss = task.loss(model, graph, generator)
-        if not torch.isfinite(loss):
-            if best.epoch == 0:
-                raise RuntimeError(
-                    f"the loss is not finite at the first step (learning rate {lr:g})"
-                )
-            # diverged: an earlier epoch, or another learning rate, is kept
-            return best._replace(trained=epoch, converged=True)
-        loss.backward()
-        if task.clip:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
-        model.eval()
-        with torch.no_grad():
-            valid = task.score(model, graph, "valid")
-            if valid > best.valid:
-                state = copy.deepcopy(model.state_dict()) if keep_state else None
-                test = task.score(model, graph, "test")
-                best = _Run(valid, test, epoch, epoch, False, state)
-        if epoch - best.epoch >= patience:
-            return best._replace(trained=epoch, converged=True)
-    return best._replace(trained=max_epochs)
+# The degree arms reuse the real and empty graphs; only their input features differ.
+GRAPH_OF = {
+    "real": "real",
+    "no_edges": "no_edges",
+    "randomized": "randomized",
+    "no_edges_with_degree": "no_edges",
+    "real_with_degree": "real",
+}
 
 
 def gain_penalty(
@@ -391,120 +108,154 @@ def gain_penalty(
     """
     if task not in ("node", "link"):
         raise ValueError("task is 'node' or 'link'")
+    seeds = _seed_list(seeds)
+    budget = Budget(tuple(float(lr) for lr in lrs), weight_decay, max_epochs, patience)
+    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+    data = _one_graph(data)
+    task_for = _task_maker(task, make_model, metric, splits, hide_targets, embedding_dim, device)
+    spec = task_for(data)
+    tasks = _arm_tasks(spec, data, degree_control, task_for)
+
+    results = [
+        _train_seed(seed, tasks, budget, swaps_per_edge, test_time_drop, device, verbose)
+        for seed in seeds
+    ]
+    if verbose:
+        print(flush=True)
+    return _report(spec, seeds, budget, results)
+
+
+class _SeedResult(NamedTuple):
+    runs: dict[str, Run]  # one run per arm, weights dropped
+    on_randomized: float | None  # the real-graph model read on the randomized graph
+
+
+def _train_seed(
+    seed: int,
+    tasks: dict[str, Task],
+    budget: Budget,
+    swaps_per_edge: int,
+    test_time_drop: bool,
+    device: torch.device,
+    verbose: bool,
+) -> _SeedResult:
+    """Fit every arm for one seed, each on its graph from this seed's randomization."""
+    spec = tasks["real"]
+    graphs = _seed_graphs(spec, seed, swaps_per_edge, device)
+    runs: dict[str, Run] = {}
+    on_randomized = None
+    for arm, arm_task in tasks.items():
+        keep = test_time_drop and arm == "real"
+        run = best_fit(arm_task, graphs[GRAPH_OF[arm]], seed, budget, keep, device)
+        if verbose:
+            print(_progress(seed, arm, run), flush=True)
+        if run.state is not None:
+            on_randomized = 100 * score_on(spec, run.state, graphs["randomized"], device)
+        runs[arm] = run._replace(state=None)
+    return _SeedResult(runs, on_randomized)
+
+
+def _seed_list(seeds: int | Iterable[int]) -> list[int]:
     seeds = list(range(seeds)) if isinstance(seeds, int) else [int(s) for s in seeds]
     if len(seeds) < 2:
         raise ValueError("at least two seeds are needed for a paired interval")
     if len(set(seeds)) != len(seeds):
         raise ValueError("seeds must be distinct")
-    lrs = tuple(float(lr) for lr in lrs)
-    device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    if isinstance(data, torch.utils.data.Dataset):  # take the dataset's one graph
-        graphs: Any = data
-        if len(graphs) != 1:
-            raise ValueError("the dataset holds several graphs; pass the one graph to train on")
-        data = graphs[0]
+    return seeds
+
+
+def _one_graph(data: Any) -> Any:
+    """The graph itself, when ``data`` is a dataset holding one graph."""
+    if not isinstance(data, torch.utils.data.Dataset):
+        return data
+    if len(data) != 1:  # type: ignore[arg-type]
+        raise ValueError("the dataset holds several graphs; pass the one graph to train on")
+    return data[0]
+
+
+def _task_maker(
+    task: str,
+    make_model: Callable,
+    metric: str | Callable | None,
+    splits: dict[str, Tensor] | None,
+    hide_targets: float,
+    embedding_dim: int,
+    device: torch.device,
+) -> Callable[[Any], Task]:
+    """A function from node features to the task, so the degree arms can add a feature."""
     if task == "node":
+        return lambda features: node_task(make_model, features, metric, device)
+    if metric is not None and not isinstance(metric, str):
+        raise ValueError("link prediction: metric is 'hits@K' or 'mrr'")
+    return lambda features: link_task(
+        make_model, features, metric, splits, hide_targets, embedding_dim, device
+    )
 
-        def task_for(features: Any) -> _Task:
-            return _node_task(make_model, features, metric, device)
 
-    else:
-        if metric is not None and not isinstance(metric, str):
-            raise ValueError("link prediction: metric is 'hits@K' or 'mrr'")
-        link_metric = metric
-
-        def task_for(features: Any) -> _Task:
-            return _link_task(
-                make_model, features, link_metric, splits, hide_targets, embedding_dim, device
-            )
-
-    spec = task_for(data)
-    specs: dict[str, _Task] = dict.fromkeys(ARMS, spec)
+def _arm_tasks(
+    spec: Task, data: Any, degree_control: bool, task_for: Callable[[Any], Task]
+) -> dict[str, Task]:
+    tasks: dict[str, Task] = dict.fromkeys(ARMS, spec)
     if degree_control:
-        degree_spec = task_for(_with_degree(data, spec.graph))
-        specs["no_edges_with_degree"] = degree_spec
-        specs["real_with_degree"] = degree_spec
-    arms = list(specs)
+        degree_spec = task_for(with_degree(data, spec.graph))
+        tasks["no_edges_with_degree"] = degree_spec
+        tasks["real_with_degree"] = degree_spec
+    return tasks
 
-    keys = [*arms, "real_on_randomized"] if test_time_drop else arms
-    scores: dict[str, list[float]] = {k: [] for k in keys}
-    best_epoch: dict[str, list[int]] = {g: [] for g in arms}
-    epochs_trained: dict[str, list[int]] = {g: [] for g in arms}
-    chosen_lr: dict[str, list[float]] = {g: [] for g in arms}
-    unfinished = dict.fromkeys(arms, 0)
-    for seed in seeds:
-        graphs = {
-            "real": spec.graph,
-            "no_edges": spec.graph[:, :0],
-            "randomized": randomize_edges(
-                spec.graph,
-                data.num_nodes,
-                forbidden=spec.forbidden,
-                swaps_per_edge=swaps_per_edge,
-                seed=seed,
-            ),
-        }
-        if degree_control:
-            graphs["no_edges_with_degree"] = graphs["no_edges"]
-            graphs["real_with_degree"] = graphs["real"]
-        graphs = {g: e.to(device) for g, e in graphs.items()}
-        for g in arms:
-            keep = test_time_drop and g == "real"
-            fits = [
-                _fit(
-                    specs[g],
-                    graphs[g],
-                    seed,
-                    lr,
-                    weight_decay,
-                    max_epochs,
-                    patience,
-                    keep,
-                    device,
-                )
-                for lr in lrs
-            ]
-            pick = max(range(len(lrs)), key=lambda i: fits[i].valid)
-            run = fits[pick]
-            scores[g].append(100 * run.test)
-            best_epoch[g].append(run.epoch)
-            epochs_trained[g].append(run.trained)
-            chosen_lr[g].append(lrs[pick])
-            unfinished[g] += not run.converged
-            if verbose:
-                print(
-                    f"seed {seed}  {LABELS[g]:<11} lr {lrs[pick]:<7g} best epoch {run.epoch:>5}  "
-                    f"validation {100 * run.valid:5.1f}  test {100 * run.test:5.1f}",
-                    flush=True,
-                )
-            if keep and run.state is not None:
-                model = spec.build().to(device)
-                model.load_state_dict(run.state)
-                model.eval()
-                with torch.no_grad():
-                    scores["real_on_randomized"].append(
-                        100 * spec.score(model, graphs["randomized"], "test")
-                    )
-    if verbose:
-        print(flush=True)
-    notes = list(spec.notes)
-    if len(seeds) < 5:
-        notes.append(seed_note(len(seeds)))
-    for g, count in unfinished.items():
-        if count:
-            notes.append(
-                f"{count} of {len(seeds)} {RUNS[g]} runs reached max_epochs={max_epochs} without "
-                "stopping early. Raise max_epochs: the drop depends on how long these runs train."
-            )
+
+def _seed_graphs(
+    spec: Task, seed: int, swaps_per_edge: int, device: torch.device
+) -> dict[str, Tensor]:
+    """The real graph, no edges, and this seed's randomized graph."""
+    randomized = randomize_edges(
+        spec.graph,
+        spec.num_nodes,
+        forbidden=spec.forbidden,
+        swaps_per_edge=swaps_per_edge,
+        seed=seed,
+    )
+    graphs = {"real": spec.graph, "no_edges": spec.graph[:, :0], "randomized": randomized}
+    return {g: e.to(device) for g, e in graphs.items()}
+
+
+def _progress(seed: int, arm: str, run: Run) -> str:
+    return (
+        f"seed {seed}  {LABELS[arm]:<{LABEL_WIDTH}} lr {run.lr:<7g} best epoch {run.epoch:>5}  "
+        f"validation {100 * run.valid:5.1f}  test {100 * run.test:5.1f}"
+    )
+
+
+def _report(spec: Task, seeds: list[int], budget: Budget, results: list[_SeedResult]) -> Report:
+    runs = {arm: [result.runs[arm] for result in results] for arm in results[0].runs}
+    scores = {arm: [100 * r.test for r in arm_runs] for arm, arm_runs in runs.items()}
+    if results[0].on_randomized is not None:
+        scores["real_on_randomized"] = [
+            r.on_randomized for r in results if r.on_randomized is not None
+        ]
     return Report(
         scores=scores,
         metric=f"{spec.metric} on a 0-100 scale",
         task=spec.name,
         run_ids=tuple(seeds),
         seeds=seeds,
-        lrs=lrs,
-        best_epoch=best_epoch,
-        epochs_trained=epochs_trained,
-        chosen_lr=chosen_lr,
-        notes=notes,
+        lrs=budget.lrs,
+        best_epoch={arm: [r.epoch for r in arm_runs] for arm, arm_runs in runs.items()},
+        epochs_trained={arm: [r.trained for r in arm_runs] for arm, arm_runs in runs.items()},
+        chosen_lr={arm: [r.lr for r in arm_runs] for arm, arm_runs in runs.items()},
+        notes=_notes(spec, len(seeds), runs, budget.max_epochs),
     )
+
+
+def _notes(spec: Task, n_seeds: int, runs: dict[str, list[Run]], max_epochs: int) -> list[str]:
+    notes = list(spec.notes)
+    if n_seeds < 5:
+        notes.append(seed_note(n_seeds))
+    for arm, arm_runs in runs.items():
+        unfinished = sum(not r.converged for r in arm_runs)
+        if unfinished:
+            notes.append(
+                f"{unfinished} of {n_seeds} {RUNS[arm]} runs reached max_epochs={max_epochs} "
+                "without stopping early. Raise max_epochs: the drop depends on how long these "
+                "runs train."
+            )
+    return notes

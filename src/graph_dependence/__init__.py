@@ -8,7 +8,9 @@ and the score differences.
 """
 
 from .randomize import randomize_edges
-from .report import Estimate, Report, split_drop
+from .report import Report
+from .scores import split_drop
+from .stats import Estimate
 from .train import gain_penalty
 
 __all__ = ["Estimate", "Report", "gain_penalty", "randomize_edges", "split_drop"]

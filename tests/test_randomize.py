@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from graph_dependence import randomize_edges
-from graph_dependence.randomize import drop_pairs
+from graph_dependence.graph import drop_pairs
 
 
 def edge_set(edge_index: torch.Tensor) -> frozenset[tuple[int, int]]:

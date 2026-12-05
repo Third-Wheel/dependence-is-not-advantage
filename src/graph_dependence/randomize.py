@@ -7,6 +7,8 @@ import random
 import torch
 from torch import Tensor
 
+from .graph import both_directions, undirected_pairs
+
 
 def randomize_edges(
     edge_index: Tensor,
@@ -38,57 +40,36 @@ def randomize_edges(
     """
     pairs, _ = undirected_pairs(edge_index, num_nodes)
     edges = pairs.t().tolist()
-    m = len(edges)
-    if m < 2:
+    if len(edges) < 2:
         raise ValueError("the graph needs at least two edges to randomize")
+    banned = set()
+    if forbidden is not None:
+        banned = {_key(a, b, num_nodes) for a, b in forbidden.t().tolist()}
+    _swap_chain(edges, num_nodes, banned, swaps_per_edge * len(edges), random.Random(seed))
+    return both_directions(torch.tensor(edges, dtype=torch.long).t())
 
-    def key(a: int, b: int) -> int:
-        return a * num_nodes + b if a < b else b * num_nodes + a
 
-    present = {key(a, b) for a, b in edges}
-    banned = set() if forbidden is None else {key(a, b) for a, b in forbidden.t().tolist()}
-    rng = random.Random(seed)
-    for _ in range(swaps_per_edge * m):
+def _key(a: int, b: int, num_nodes: int) -> int:
+    """One integer per unordered node pair."""
+    return a * num_nodes + b if a < b else b * num_nodes + a
+
+
+def _swap_chain(
+    edges: list[list[int]], num_nodes: int, banned: set[int], steps: int, rng: random.Random
+) -> None:
+    """Attempt ``steps`` double-edge swaps on ``edges`` in place; rejected steps still count."""
+    present = {_key(a, b, num_nodes) for a, b in edges}
+    m = len(edges)
+    for _ in range(steps):
         i, j = rng.randrange(m), rng.randrange(m)
         if i == j:
             continue
         (a, b), (c, d) = edges[i], edges[j]
         if rng.random() < 0.5:
             c, d = d, c
-        if a == d or c == b:
+        new = (_key(a, d, num_nodes), _key(c, b, num_nodes))
+        if a == d or c == b or not present.isdisjoint(new) or not banned.isdisjoint(new):
             continue
-        new1, new2 = key(a, d), key(c, b)
-        if new1 in present or new2 in present or new1 in banned or new2 in banned:
-            continue
-        present.difference_update((key(a, b), key(c, d)))
-        present.update((new1, new2))
+        present.difference_update((_key(a, b, num_nodes), _key(c, d, num_nodes)))
+        present.update(new)
         edges[i], edges[j] = [a, d], [c, b]
-    return both_directions(torch.tensor(edges, dtype=torch.long).t())
-
-
-def undirected_pairs(edge_index: Tensor, num_nodes: int) -> tuple[Tensor, int]:
-    """One column (u < v) per edge of an undirected graph, and how many self-loops were dropped."""
-    u, v = edge_index.cpu()
-    loops = int((u == v).sum())
-    keys = torch.unique((u * num_nodes + v)[u != v])
-    reverse = (keys % num_nodes) * num_nodes + keys // num_nodes
-    if not torch.isin(reverse, keys).all():
-        raise ValueError(
-            "the graph is directed: some edge (u, v) has no (v, u). Degree-preserving "
-            "double-edge swaps are defined here for undirected graphs; pass "
-            "torch_geometric.utils.to_undirected(edge_index) if direction can be ignored."
-        )
-    keys = keys[keys // num_nodes < keys % num_nodes]
-    return torch.stack([keys // num_nodes, keys % num_nodes]), loops
-
-
-def both_directions(pairs: Tensor) -> Tensor:
-    """An ``edge_index`` holding each pair in both directions."""
-    return torch.cat([pairs, pairs.flip(0)], dim=1)
-
-
-def drop_pairs(edge_index: Tensor, pairs: Tensor, num_nodes: int) -> Tensor:
-    """``edge_index`` without the given node pairs, in either direction."""
-    keys = edge_index[0] * num_nodes + edge_index[1]
-    gone = torch.cat([pairs[0] * num_nodes + pairs[1], pairs[1] * num_nodes + pairs[0]])
-    return edge_index[:, ~torch.isin(keys, gone)]

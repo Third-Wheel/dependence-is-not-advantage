@@ -11,8 +11,8 @@ from torch_geometric.nn import GCN, GraphSAGE
 
 from graph_dependence import gain_penalty
 from graph_dependence import train as train_module
-from graph_dependence.randomize import undirected_pairs
-from graph_dependence.train import _link_split, _rank_metric
+from graph_dependence.graph import undirected_pairs, with_degree
+from graph_dependence.link import link_split, rank_metric
 
 
 def edge_set(edge_index: torch.Tensor) -> frozenset[tuple[int, int]]:
@@ -28,17 +28,17 @@ def random_graph(n: int, m: int, seed: int) -> torch.Tensor:
 
 def test_ties_count_against_the_positive():
     constant = torch.zeros(5)
-    assert _rank_metric(constant, torch.zeros(100), "hits@20") == 0.0
-    assert _rank_metric(constant, torch.zeros(5, 50), "hits@20") == 0.0
+    assert rank_metric(constant, torch.zeros(100), "hits@20") == 0.0
+    assert rank_metric(constant, torch.zeros(5, 50), "hits@20") == 0.0
 
 
 def test_hits_and_mrr_on_a_small_example():
     neg = torch.tensor([0.9, 0.5, 0.1])
     pos = torch.tensor([1.0, 0.7, 0.3, 0.0])  # ranks 1, 2, 3, 4
-    assert _rank_metric(pos, neg, "hits@2") == pytest.approx(0.5)
-    assert _rank_metric(pos, neg, "mrr") == pytest.approx((1 + 1 / 2 + 1 / 3 + 1 / 4) / 4)
+    assert rank_metric(pos, neg, "hits@2") == pytest.approx(0.5)
+    assert rank_metric(pos, neg, "mrr") == pytest.approx((1 + 1 / 2 + 1 / 3 + 1 / 4) / 4)
     per_positive = neg.repeat(4, 1)
-    assert _rank_metric(pos, per_positive, "hits@2") == pytest.approx(0.5)
+    assert rank_metric(pos, per_positive, "hits@2") == pytest.approx(0.5)
 
 
 def small_gcn(in_channels: int, out_channels: int) -> torch.nn.Module:
@@ -186,7 +186,7 @@ def test_link_prediction_end_to_end():
     # Message passing reads the training links only, with each epoch's targets hidden
     # (30% of them) while training and all of them present when scoring.
     pairs, _ = undirected_pairs(data.edge_index, n)
-    split = _link_split(pairs, n)
+    split = link_split(pairs, n)
     train = split["train"].size(1)
     hidden = round(0.3 * train)
     real_seen, reloaded_seen, none_seen, rand_seen = make.edge_counts[:4]
@@ -202,7 +202,7 @@ def test_link_prediction_randomizes_only_what_the_model_reads(monkeypatch):
     n = data.num_nodes
     assert data.edge_index is not None and n is not None
     pairs, _ = undirected_pairs(data.edge_index, n)
-    split = _link_split(pairs, n)
+    split = link_split(pairs, n)
     drawn = []
     original = train_module.randomize_edges
 
@@ -238,7 +238,7 @@ def test_splits_can_be_passed_with_negatives_per_positive():
     n = data.num_nodes
     assert data.edge_index is not None and n is not None
     pairs, _ = undirected_pairs(data.edge_index, n)
-    split = _link_split(pairs, n)
+    split = link_split(pairs, n)
     g = torch.Generator().manual_seed(0)
     for part in ("valid", "test"):
         split[f"{part}_neg"] = torch.randint(n, (split[part].size(1), 25, 2), generator=g)
@@ -333,7 +333,7 @@ def test_degree_column_is_standardized_log_degree():
     before = data.x.clone()
     pairs, _ = undirected_pairs(data.edge_index, n)
     graph = torch.cat([pairs, pairs.flip(0)], dim=1)
-    out = train_module._with_degree(data, graph)
+    out = with_degree(data, graph)
     assert torch.equal(data.x, before)  # the caller's data is untouched
     assert out.x.shape == (data.num_nodes, data.x.size(1) + 1)
     assert torch.equal(out.x[:, :-1], before)
@@ -383,7 +383,7 @@ def test_degree_control_only_counts_training_links():
     n = data.num_nodes
     assert data.edge_index is not None and n is not None
     pairs, _ = undirected_pairs(data.edge_index, n)
-    splits = _link_split(pairs, n)
+    splits = link_split(pairs, n)
     make = Recorder()
     report = gain_penalty(
         make,

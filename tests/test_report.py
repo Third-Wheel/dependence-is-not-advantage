@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from graph_dependence import Estimate, split_drop
-from graph_dependence.report import paired, reading, t975
+from graph_dependence.report import reading
+from graph_dependence.stats import paired, t975
 
 
 def test_t_quantiles():
