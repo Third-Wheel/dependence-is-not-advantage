@@ -1,5 +1,10 @@
 # graph-dependence
 
+[![PyPI](https://img.shields.io/pypi/v/graph-dependence)](https://pypi.org/project/graph-dependence/)
+[![Tests](https://github.com/Third-Wheel/dependence-is-not-advantage/actions/workflows/tests.yml/badge.svg)](https://github.com/Third-Wheel/dependence-is-not-advantage/actions/workflows/tests.yml)
+[![DOI](https://img.shields.io/badge/DOI-10.83249%2Fqxmf--k129-blue)](https://doi.org/10.83249/qxmf-k129)
+[![Docs](https://img.shields.io/badge/docs-API%20reference-1f4e79)](https://third-wheel.github.io/dependence-is-not-advantage/api/)
+
 How much do the original neighbors help a graph neural network? Train the same model with real edges and no edges, then compare test scores. Training on a rewire answers a different question: how well can the model learn from different neighbors?
 
 With all three scores, the drop under rewiring splits into two differences in the original metric's units:
