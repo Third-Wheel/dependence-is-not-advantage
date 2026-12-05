@@ -104,9 +104,9 @@ class Report:
     def _score_table(self, digits: int) -> list[str]:
         columns = [arm for arm in LABELS if arm in self.scores]
         rows = [
-            f"{'':<15}" + "".join(f"{LABELS[arm]:>13}" for arm in columns),
+            f"{'':<15}" + "".join(f"{LABELS[arm]:>14}" for arm in columns),
             f"{'score':<15}"
-            + "".join(f"{statistics.fmean(self.scores[a]):>13.{digits}f}" for a in columns),
+            + "".join(f"{statistics.fmean(self.scores[a]):>14.{digits}f}" for a in columns),
         ]
         for name, values in (
             ("best epoch", self.best_epoch),
@@ -115,7 +115,7 @@ class Report:
             if values:
                 rows.append(
                     f"{name:<15}"
-                    + "".join(f"{statistics.fmean(values[a]):>13.0f}" for a in columns)
+                    + "".join(f"{statistics.fmean(values[a]):>14.0f}" for a in columns)
                 )
         return rows
 
