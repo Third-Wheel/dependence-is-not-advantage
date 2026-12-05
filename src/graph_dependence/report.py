@@ -1,22 +1,26 @@
-"""Gain, penalty and drop with intervals paired by seed, and a plain reading of them."""
+"""Compare scores from matched runs on different graphs."""
 
 from __future__ import annotations
 
 import math
 import statistics
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 ARMS = ("real", "no_edges", "randomized")
-WIDTH = 80  # the printed report fits a standard terminal
 LABELS = {
     "real": "real graph",
     "no_edges": "no edges",
     "randomized": "randomized",
-    "degree_only": "degree only",
+    "no_edges_with_degree": "no edges+deg",
+    "real_with_degree": "real+deg",
 }
+WIDTH = 80
+
+RunID = TypeVar("RunID", bound=Hashable)
+ScoreInput = Mapping[RunID, float] | Iterable[tuple[RunID, float]]
 
 # Two-sided 95% t quantiles for 1 to 30 degrees of freedom.
 _T975 = (
@@ -27,27 +31,22 @@ _T975 = (
 
 
 class Estimate(NamedTuple):
-    """A mean of per-seed differences with its two-sided 95% t-interval."""
+    """Mean of the paired differences, with optional endpoints of a 95% t-interval."""
 
     mean: float
-    low: float
-    high: float
+    low: float | None = None
+    high: float | None = None
 
 
 @dataclass
 class Report:
-    """The scores of one model on three graphs, and what its drop is made of.
+    """Scores and contrasts from ``gain_penalty`` or ``split_drop``.
 
-    ``scores`` maps ``"real"``, ``"no_edges"`` and ``"randomized"`` to test
-    scores, one per seed and in the same seed order. ``"real_on_randomized"``
-    is present when a test-time drop was measured: the model trained on the
-    real graph, scored on the randomized one without retraining.
-    ``"degree_only"`` is present when the degree control was run: the model
-    trained with no edges and each node's degree as an extra feature.
-    ``print(report)`` gives a summary table.
-
-    The training fields are filled in by ``gain_penalty`` and left as ``None``
-    by ``split_drop``.
+    ``scores[arm][i]`` is the test score for ``run_ids[i]``. Each arm uses
+    the same run order. A contrast is ``None`` if its arms were not run.
+    ``print(report)`` shows the scores and which arms each contrast uses.
+    The training details (``seeds``, ``best_epoch``, etc.) are only filled
+    in by ``gain_penalty``.
     """
 
     scores: dict[str, list[float]]
@@ -59,154 +58,198 @@ class Report:
     epochs_trained: dict[str, list[int]] | None = None
     chosen_lr: dict[str, list[float]] | None = None
     notes: list[str] = field(default_factory=list)
+    run_ids: tuple[Hashable, ...] = ()
+    intervals: bool = True
+
+    def _compare(self, a: str, b: str) -> Estimate:
+        return paired(self.scores[a], self.scores[b], intervals=self.intervals)
 
     @property
     def gain(self) -> Estimate:
-        """Real graph minus no edges: what the real graph adds to this model."""
-        return paired(self.scores["real"], self.scores["no_edges"])
+        """Real graph minus no edges, without adding degree to either arm."""
+        return self._compare("real", "no_edges")
 
     @property
-    def penalty(self) -> Estimate:
-        """No edges minus randomized graph: what wrong edges cost this model."""
-        return paired(self.scores["no_edges"], self.scores["randomized"])
+    def penalty(self) -> Estimate | None:
+        """No edges minus randomized graph: the cost of random neighbors."""
+        if "randomized" in self.scores:
+            return self._compare("no_edges", "randomized")
+        return None
 
     @property
-    def drop(self) -> Estimate:
+    def drop(self) -> Estimate | None:
         """Real graph minus randomized graph, both trained: gain plus penalty."""
-        return paired(self.scores["real"], self.scores["randomized"])
+        if "randomized" in self.scores:
+            return self._compare("real", "randomized")
+        return None
 
     @property
     def degree_gain(self) -> Estimate | None:
-        """Degree only minus no edges: how much of the gain degree alone recovers."""
-        if "degree_only" not in self.scores:
-            return None
-        return paired(self.scores["degree_only"], self.scores["no_edges"])
+        """The improvement from giving the edgeless model the original degree feature."""
+        if "no_edges_with_degree" in self.scores:
+            return self._compare("no_edges_with_degree", "no_edges")
+        return None
 
     @property
-    def beyond_degree(self) -> Estimate | None:
-        """Real graph minus degree only: what the edges add once the model knows each degree."""
-        if "degree_only" not in self.scores:
-            return None
-        return paired(self.scores["real"], self.scores["degree_only"])
+    def degree_recovery(self) -> float | None:
+        """Degree gain as a fraction of the original gain, if the latter is positive."""
+        gain, degree_gain = self.gain.mean, self.degree_gain
+        return degree_gain.mean / gain if degree_gain is not None and gain > 0 else None
+
+    @property
+    def edge_gain_with_degree(self) -> Estimate | None:
+        """Real graph minus no edges, with the same degree features in both arms."""
+        if {"real_with_degree", "no_edges_with_degree"} <= self.scores.keys():
+            return self._compare("real_with_degree", "no_edges_with_degree")
+        return None
 
     @property
     def test_time_drop(self) -> Estimate | None:
-        """The real-graph model on the real graph minus the same model on the randomized graph."""
-        if "real_on_randomized" not in self.scores:
-            return None
-        return paired(self.scores["real"], self.scores["real_on_randomized"])
+        """The real-graph model scored on the real and randomized graphs."""
+        if "real_on_randomized" in self.scores:
+            return self._compare("real", "real_on_randomized")
+        return None
 
-    def __str__(self) -> str:
-        n = len(self.scores["real"])
-        everything = [s for values in self.scores.values() for s in values]
-        digits = 1 if max(abs(s) for s in everything) > 1.5 else 3
-        columns = [a for a in (*ARMS, "degree_only") if a in self.scores]
-        mean = {a: statistics.fmean(self.scores[a]) for a in columns}
-        gain, penalty, drop = self.gain, self.penalty, self.drop
-        degree_gain, beyond_degree = self.degree_gain, self.beyond_degree
-
-        lines = [", ".join(p for p in (self.task, self.metric, f"{n} seeds") if p)]
-        if self.lrs:
-            lines.append(f"learning rate chosen for each run on validation from {self.lrs}")
-        lines += ["", f"{'':<16}" + "".join(f"{LABELS[a]:>13}" for a in columns)]
-        lines.append(f"{'score':<16}" + "".join(f"{mean[a]:>13.{digits}f}" for a in columns))
+    def _score_table(self, digits: int) -> list[str]:
+        columns = [arm for arm in LABELS if arm in self.scores]
+        rows = [
+            f"{'':<15}" + "".join(f"{LABELS[arm]:>13}" for arm in columns),
+            f"{'score':<15}"
+            + "".join(f"{statistics.fmean(self.scores[a]):>13.{digits}f}" for a in columns),
+        ]
         for name, values in (
             ("best epoch", self.best_epoch),
             ("epochs trained", self.epochs_trained),
         ):
             if values:
-                lines.append(
-                    f"{name:<16}"
+                rows.append(
+                    f"{name:<15}"
                     + "".join(f"{statistics.fmean(values[a]):>13.0f}" for a in columns)
                 )
-        lines += [
-            "",
-            f"{'':<40}{'mean':>8}   95% interval",
-            _line("gain", "real - no edges", gain, digits),
-            _line("penalty", "no edges - randomized", penalty, digits),
-            _line("drop", "real - randomized", drop, digits),
-        ]
-        if degree_gain is not None and beyond_degree is not None:
-            lines.append(_line("degree gain", "degree only - no edges", degree_gain, digits))
-            lines.append(_line("beyond degree", "real - degree only", beyond_degree, digits))
-        if self.test_time_drop is not None:
-            lines.append(_line("test-time drop", "no retraining", self.test_time_drop, digits))
+        return rows
 
-        low, high = min(self.scores["randomized"]), max(self.scores["randomized"])
-        summary = (
-            f"The drop is {100 * drop.mean / mean['real']:.0f}% of the real-graph score. "
-            if mean["real"] > 0
-            else ""
+    def __str__(self) -> str:
+        n = len(self.scores["real"])
+        unit = "seed" if self.seeds is not None else "run"
+        count = f"{n} paired {unit}" + ("s" if n != 1 else "")
+        digits = 1 if max(abs(s) for values in self.scores.values() for s in values) > 1.5 else 3
+        gain, penalty, drop = self.gain, self.penalty, self.drop
+        degree_gain, matched_gain = self.degree_gain, self.edge_gain_with_degree
+        test_time = self.test_time_drop
+
+        lines = [", ".join(p for p in (self.task, self.metric, count) if p)]
+        if self.lrs:
+            lines.append(f"learning rate chosen for each run on validation from {self.lrs}")
+        heading = f"{'':<43}{'mean':>8}" + ("   95% t-interval" if self.intervals else "")
+        lines.extend(["", *self._score_table(digits), "", heading])
+        contrasts = (
+            ("gain", "real - no edges", gain),
+            ("penalty", "no edges - randomized", penalty),
+            ("drop", "real - randomized", drop),
+            ("degree gain", "no edges+deg - no edges", degree_gain),
+            ("gain with degree", "real+deg - no edges+deg", matched_gain),
+            ("test-time drop", "no retraining", test_time),
         )
-        summary += (
-            f"Across seeds the randomized-graph scores range from {low:.{digits}f}"
-            f" to {high:.{digits}f}."
-        )
-        paragraphs = [summary]
-        if self.test_time_drop is not None:
+        lines.extend(_line(name, what, e, digits) for name, what, e in contrasts if e is not None)
+
+        paragraphs = []
+        if penalty is not None and drop is not None and self.intervals:
+            paragraphs.append("Reading: " + reading(gain, penalty, drop))
+        recovery = self.degree_recovery
+        if recovery is not None and (gain.low is None or gain.low > 0):
+            paragraphs.append(f"The degree gain is {recovery:.0%} of the original gain.")
+        if degree_gain is not None and matched_gain is None:
             paragraphs.append(
-                "The test-time drop scores each real-graph model on the randomized graph"
-                " without retraining. It measures how a trained model copes with an"
-                " unfamiliar graph, not the drop above."
+                "Edge gain with degree was not measured. Train on real edges with the same "
+                "degree feature to measure it."
             )
-        paragraphs.append("Reading: " + reading(gain, penalty, drop))
-        if degree_gain is not None and beyond_degree is not None and gain.low > 0:
-            paragraphs.append(
-                "Degree: with no edges but each node's degree as a feature, the model"
-                f" recovers {100 * degree_gain.mean / gain.mean:.0f}% of the gain. The real"
-                f" graph adds {beyond_degree.mean:+.{digits}f} over degree alone"
-                f" [{beyond_degree.low:+.{digits}f}, {beyond_degree.high:+.{digits}f}]."
-            )
-        paragraphs += [f"Note: {note}" for note in self.notes]
+        paragraphs.extend(f"Note: {note}" for note in self.notes)
         for text in paragraphs:
             lines += ["", textwrap.fill(text, WIDTH)]
         return "\n".join(lines)
 
 
+def _scores_by_run(arm: str, rows: ScoreInput[RunID]) -> dict[Hashable, float]:
+    scores: dict[Hashable, float] = {}
+    for row in rows.items() if isinstance(rows, Mapping) else rows:
+        try:
+            if isinstance(row, (str, bytes)):
+                raise ValueError
+            run_id, score = row
+        except (TypeError, ValueError):
+            raise ValueError(f"{arm}: pass a mapping or (run ID, score) pairs") from None
+        if run_id in scores:
+            raise ValueError(f"{arm}: duplicate run ID {run_id!r}")
+        try:
+            value = float(score)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{arm}: score for {run_id!r} must be a number") from exc
+        if not math.isfinite(value):
+            raise ValueError(f"{arm}: score for {run_id!r} must be finite")
+        scores[run_id] = value
+    return scores
+
+
 def split_drop(
-    real: Sequence[float],
-    no_edges: Sequence[float],
-    randomized: Sequence[float],
+    real: ScoreInput[RunID],
+    no_edges: ScoreInput[RunID],
+    randomized: ScoreInput[RunID] | None = None,
     *,
-    real_on_randomized: Sequence[float] | None = None,
-    degree_only: Sequence[float] | None = None,
+    no_edges_with_degree: ScoreInput[RunID] | None = None,
+    real_with_degree: ScoreInput[RunID] | None = None,
+    real_on_randomized: ScoreInput[RunID] | None = None,
     metric: str = "score",
+    intervals: bool = False,
 ) -> Report:
-    """Split a drop you measured with your own training code into gain and penalty.
+    """Compare fits made with your own training code, matching scores by run ID.
 
-    Train your model three times for each seed: on the real graph, on a
-    degree-preserving randomized graph (``randomize_edges`` makes one) and
-    with no edges, keeping the model's layers. Pass the three lists of test
-    scores, one score per seed, in the same seed order, with higher meaning
-    better (negate a loss). ``real_on_randomized`` is optional: the
-    real-graph model scored on the randomized graph without retraining.
-    ``degree_only`` is optional too: the model trained with no edges and each
-    node's degree as an extra feature.
+    Pass mappings such as ``{seed: score}`` or iterables of ``(run_id, score)``
+    pairs. Use IDs such as ``(split, seed)`` when using several splits. All
+    supplied arms need exactly the same IDs; row order does not matter. Use
+    the same metric (higher is better) and held-out examples in each pair.
 
-        report = split_drop(real=[r1, r2, r3], no_edges=[n1, n2, n3],
-                            randomized=[s1, s2, s3], metric="AUPRC")
-        print(report)
+    Without ``randomized``, the report gives the gain but no drop or penalty.
+    ``no_edges_with_degree`` measures the gain from adding the original degree
+    feature to the edgeless model. Supply ``real_with_degree`` with that same
+    feature to also measure the gain from edges when degree is held fixed.
+    ``real_on_randomized`` is the real-graph model evaluated without retraining.
+
+    By default, report means only. Set ``intervals=True`` for paired t-intervals
+    when the run differences are independent, such as independent seeds on a
+    fixed split. Matching IDs does not make overlapping folds independent.
     """
-    scores = {"real": real, "no_edges": no_edges, "randomized": randomized}
-    if real_on_randomized is not None:
-        scores["real_on_randomized"] = real_on_randomized
-    if degree_only is not None:
-        scores["degree_only"] = degree_only
-    clean = {k: [float(s) for s in v] for k, v in scores.items()}
-    sizes = {len(v) for v in clean.values()}
-    if len(sizes) != 1:
-        raise ValueError("pass one score per seed for every graph, in the same seed order")
-    n = sizes.pop()
-    if n < 2:
-        raise ValueError("at least two seeds are needed for a paired interval")
-    if not all(math.isfinite(s) for v in clean.values() for s in v):
-        raise ValueError("every score must be a finite number")
-    notes = [seed_note(n)] if n < 5 else []
-    return Report(scores=clean, metric=metric, notes=notes)
+    if real_with_degree is not None and no_edges_with_degree is None:
+        raise ValueError("real_with_degree needs no_edges_with_degree for a matched comparison")
+    real_scores = _scores_by_run("real", real)
+    run_ids = tuple(real_scores)
+    if not run_ids:
+        raise ValueError("pass at least one matched run")
+    if intervals and len(run_ids) < 2:
+        raise ValueError("at least two matched runs are needed for a paired interval")
+    scores = {"real": list(real_scores.values())}
+    for arm, rows in (
+        ("no_edges", no_edges),
+        ("randomized", randomized),
+        ("no_edges_with_degree", no_edges_with_degree),
+        ("real_with_degree", real_with_degree),
+        ("real_on_randomized", real_on_randomized),
+    ):
+        if rows is None:
+            continue
+        by_run = _scores_by_run(arm, rows)
+        if by_run.keys() != real_scores.keys():
+            missing = len(real_scores.keys() - by_run.keys())
+            extra = len(by_run.keys() - real_scores.keys())
+            raise ValueError(
+                f"{arm}: expected the same run IDs as real ({missing} missing, {extra} unexpected)"
+            )
+        scores[arm] = [by_run[run_id] for run_id in run_ids]
+    return Report(scores=scores, metric=metric, run_ids=run_ids, intervals=intervals)
 
 
 def reading(gain: Estimate, penalty: Estimate, drop: Estimate) -> str:
     """One or two sentences that claim no more than the intervals show."""
+    assert gain.low is not None and gain.high is not None and drop.low is not None
     if gain.low > 0:
         text = "the gain interval is above zero, so the graph helps this model."
         if penalty.mean > 0:
@@ -246,14 +289,19 @@ def t975(df: int) -> float:
     return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
 
 
-def paired(a: list[float], b: list[float]) -> Estimate:
-    """The mean of a - b over seeds, with a t-interval on the per-seed differences."""
-    d = [x - y for x, y in zip(a, b, strict=True)]
-    m = statistics.fmean(d)
-    half = t975(len(d) - 1) * statistics.stdev(d) / math.sqrt(len(d))
-    return Estimate(m, m - half, m + half)
+def paired(a: list[float], b: list[float], *, intervals: bool = True) -> Estimate:
+    """Mean of the corresponding differences, optionally with a t-interval."""
+    differences = [x - y for x, y in zip(a, b, strict=True)]
+    mean = statistics.fmean(differences)
+    if not intervals:
+        return Estimate(mean)
+    n = len(differences)
+    half = t975(n - 1) * statistics.stdev(differences) / math.sqrt(n)
+    return Estimate(mean, mean - half, mean + half)
 
 
 def _line(name: str, what: str, e: Estimate, digits: int) -> str:
-    f = f"+.{digits}f"
-    return f"{name:<16}{what:<24}{e.mean:>+8.{digits}f}   [{e.low:{f}}, {e.high:{f}}]"
+    line = f"{name:<18}{what:<25}{e.mean:>+8.{digits}f}"
+    if e.low is not None and e.high is not None:
+        line += f"   [{e.low:+.{digits}f}, {e.high:+.{digits}f}]"
+    return line

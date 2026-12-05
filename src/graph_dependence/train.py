@@ -19,7 +19,8 @@ RUNS = {
     "real": "real-graph",
     "no_edges": "no-edge",
     "randomized": "randomized-graph",
-    "degree_only": "degree-only",
+    "no_edges_with_degree": "no-edge with degree",
+    "real_with_degree": "real-graph with degree",
 }
 
 # The built-in link-prediction split, used when no ``splits`` are passed.
@@ -351,11 +352,12 @@ def gain_penalty(
     task
         ``"node"`` or ``"link"``.
     seeds
-        How many seeds, or the seeds themselves. A seed fixes the model's
-        initialization on all three graphs and has its own randomized graph.
+        How many seeds, or a list of distinct seeds. Arms with the same input
+        features start from the same weights for each seed. Each seed has its
+        own randomized graph.
     lrs
         Learning rates tried for every run; each run keeps the one with the
-        best validation score, so the three graphs get the same tuning effort.
+        best validation score, so the arms get the same tuning effort.
     max_epochs, patience
         Training stops when validation has not improved for ``patience``
         epochs. The report names any run still improving at ``max_epochs``.
@@ -381,17 +383,19 @@ def gain_penalty(
     swaps_per_edge
         Attempted double-edge swaps per edge when randomizing the graph.
     degree_control
-        Also train the model with no edges but with each node's degree in the
-        real graph (log, standardized) appended to its features. The report
-        then shows how much of the gain the model recovers from degree alone.
-        Use it when degree may predict the label, as in many biological
-        networks where well-studied genes have more known interactions.
+        Train two additional arms, with real edges and with no edges. Both
+        receive the same standardized log-degree feature from the original
+        graph (training links only for link prediction). The report separates
+        the improvement from adding degree to the edgeless model from the
+        gain of adding edges while holding degree fixed.
     """
     if task not in ("node", "link"):
         raise ValueError("task is 'node' or 'link'")
     seeds = list(range(seeds)) if isinstance(seeds, int) else [int(s) for s in seeds]
     if len(seeds) < 2:
         raise ValueError("at least two seeds are needed for a paired interval")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be distinct")
     lrs = tuple(float(lr) for lr in lrs)
     device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     if isinstance(data, torch.utils.data.Dataset):  # take the dataset's one graph
@@ -400,21 +404,26 @@ def gain_penalty(
             raise ValueError("the dataset holds several graphs; pass the one graph to train on")
         data = graphs[0]
     if task == "node":
-        spec = _node_task(make_model, data, metric, device)
+
+        def task_for(features: Any) -> _Task:
+            return _node_task(make_model, features, metric, device)
+
     else:
-        if callable(metric):
+        if metric is not None and not isinstance(metric, str):
             raise ValueError("link prediction: metric is 'hits@K' or 'mrr'")
-        spec = _link_task(make_model, data, metric, splits, hide_targets, embedding_dim, device)
-    specs = dict.fromkeys(ARMS, spec)
-    if degree_control:
-        with_degree = _with_degree(data, spec.graph)
-        specs["degree_only"] = (
-            _node_task(make_model, with_degree, metric, device)
-            if task == "node"
-            else _link_task(
-                make_model, with_degree, metric, splits, hide_targets, embedding_dim, device
+        link_metric = metric
+
+        def task_for(features: Any) -> _Task:
+            return _link_task(
+                make_model, features, link_metric, splits, hide_targets, embedding_dim, device
             )
-        )
+
+    spec = task_for(data)
+    specs: dict[str, _Task] = dict.fromkeys(ARMS, spec)
+    if degree_control:
+        degree_spec = task_for(_with_degree(data, spec.graph))
+        specs["no_edges_with_degree"] = degree_spec
+        specs["real_with_degree"] = degree_spec
     arms = list(specs)
 
     keys = [*arms, "real_on_randomized"] if test_time_drop else arms
@@ -436,7 +445,8 @@ def gain_penalty(
             ),
         }
         if degree_control:
-            graphs["degree_only"] = spec.graph[:, :0]
+            graphs["no_edges_with_degree"] = graphs["no_edges"]
+            graphs["real_with_degree"] = graphs["real"]
         graphs = {g: e.to(device) for g, e in graphs.items()}
         for g in arms:
             keep = test_time_drop and g == "real"
@@ -490,6 +500,7 @@ def gain_penalty(
         scores=scores,
         metric=f"{spec.metric} on a 0-100 scale",
         task=spec.name,
+        run_ids=tuple(seeds),
         seeds=seeds,
         lrs=lrs,
         best_epoch=best_epoch,

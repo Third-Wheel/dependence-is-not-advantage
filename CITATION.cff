@@ -14,7 +14,7 @@ authors:
     given-names: Prahas
     affiliation: Third Wheel
     orcid: "https://orcid.org/0009-0008-6106-0759"
-version: 0.2.0
+version: 0.3.0
 license: Apache-2.0
 repository-code: "https://github.com/Third-Wheel/dependence-is-not-advantage"
 url: "https://third-wheel.github.io/dependence-is-not-advantage/"
@@ -25,7 +25,7 @@ keywords:
   - PyTorch Geometric
 preferred-citation:
   type: article
-  title: "Dependence Is Not Advantage: What a Graph-Randomization Drop Measures"
+  title: "Dependence Is Not Advantage: What Edge Randomization Measures in GNNs"
   authors:
     - family-names: Duggireddy
       given-names: Prahas

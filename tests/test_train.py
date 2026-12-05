@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 import torch
 from torch_geometric.data import Data, InMemoryDataset
@@ -68,19 +70,28 @@ def planted_partition(seed: int = 0, n: int = 240) -> Data:
 
 
 class Recorder:
-    """A model constructor that remembers each model's first weights and the graphs it was given."""
+    """Remember each fit's initialization, first inputs, and edge counts."""
 
-    def __init__(self, kind=GCN):
+    def __init__(self, kind: Callable[..., torch.nn.Module] = GCN):
         self.kind = kind
         self.starts: list[torch.Tensor] = []
         self.edge_counts: list[set[int]] = []
+        self.inputs: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
 
     def __call__(self, in_channels: int, out_channels: int) -> torch.nn.Module:
         model = self.kind(in_channels, 16, num_layers=2, out_channels=out_channels)
         self.starts.append(torch.cat([p.detach().flatten().clone() for p in model.parameters()]))
         seen: set[int] = set()
         self.edge_counts.append(seen)
-        model.register_forward_pre_hook(lambda _, args: seen.add(args[1].size(1)))
+        fit = len(self.starts) - 1
+
+        def record_inputs(_, args):
+            x, edge_index = args
+            if fit not in self.inputs:
+                self.inputs[fit] = x.detach().clone(), edge_index.detach().clone()
+            seen.add(edge_index.size(1))
+
+        model.register_forward_pre_hook(record_inputs)
         return model
 
 
@@ -101,6 +112,7 @@ def test_node_classification_end_to_end():
     assert len(real) == len(none) == len(rand) == 3
 
     # The identity holds seed by seed, and so for the means.
+    assert report.drop is not None and report.penalty is not None
     assert report.drop.mean == pytest.approx(report.gain.mean + report.penalty.mean)
     # The graph carries the labels here and the features barely do.
     assert report.gain.mean > 10
@@ -112,6 +124,7 @@ def test_node_classification_end_to_end():
     assert not torch.equal(starts[0][0], starts[1][0])
 
     # The no-edge runs use the same model with an empty edge list.
+    assert data.edge_index is not None
     m = data.edge_index.size(1)
     for i, seen in enumerate(make.edge_counts):
         assert seen == ({0} if (i // 2) % 3 == 1 else {m})
@@ -133,6 +146,7 @@ def test_training_stops_when_validation_has_stopped_improving():
         patience=15,
         verbose=False,
     )
+    assert report.best_epoch is not None and report.epochs_trained is not None
     for graph in ("real", "no_edges", "randomized"):
         for best, trained in zip(
             report.best_epoch[graph], report.epochs_trained[graph], strict=True
@@ -144,6 +158,7 @@ def test_training_stops_when_validation_has_stopped_improving():
 def test_link_prediction_end_to_end():
     data = planted_partition(seed=1)
     n = data.num_nodes
+    assert data.edge_index is not None and n is not None
     make = Recorder(GraphSAGE)
     report = gain_penalty(
         make,
@@ -158,9 +173,11 @@ def test_link_prediction_end_to_end():
         verbose=False,
     )
     assert report.metric.startswith("hits@20")
+    assert report.drop is not None and report.penalty is not None
     assert report.drop.mean == pytest.approx(report.gain.mean + report.penalty.mean)
     assert len(report.scores["real_on_randomized"]) == 2 and report.test_time_drop is not None
     assert "test-time drop" in str(report)
+    assert report.epochs_trained is not None
     assert report.epochs_trained["real"] == [30, 30]
     assert any(
         "without stopping early" in note for note in report.notes
@@ -183,6 +200,7 @@ def test_link_prediction_end_to_end():
 def test_link_prediction_randomizes_only_what_the_model_reads(monkeypatch):
     data = planted_partition(seed=2)
     n = data.num_nodes
+    assert data.edge_index is not None and n is not None
     pairs, _ = undirected_pairs(data.edge_index, n)
     split = _link_split(pairs, n)
     drawn = []
@@ -218,6 +236,7 @@ def test_link_prediction_randomizes_only_what_the_model_reads(monkeypatch):
 def test_splits_can_be_passed_with_negatives_per_positive():
     data = planted_partition(seed=3)
     n = data.num_nodes
+    assert data.edge_index is not None and n is not None
     pairs, _ = undirected_pairs(data.edge_index, n)
     split = _link_split(pairs, n)
     g = torch.Generator().manual_seed(0)
@@ -268,8 +287,11 @@ def test_bad_inputs_are_refused():
     make = small_gcn
     with pytest.raises(ValueError, match="two seeds"):
         gain_penalty(make, data, "node", seeds=1)
+    with pytest.raises(ValueError, match="seeds must be distinct"):
+        gain_penalty(make, data, "node", seeds=[3, 3])
     with pytest.raises(ValueError, match="'node' or 'link'"):
         gain_penalty(make, data, "graph")
+    assert data.edge_index is not None
     looped = data.clone()
     looped.edge_index = torch.cat([data.edge_index, torch.tensor([[0, 5], [0, 5]])], dim=1)
     report = gain_penalty(make, looped, "node", seeds=2, lrs=(0.01,), max_epochs=2, verbose=False)
@@ -306,14 +328,16 @@ def hub_labels(seed: int = 0, n: int = 240) -> Data:
 
 def test_degree_column_is_standardized_log_degree():
     data = planted_partition()
+    n = data.num_nodes
+    assert data.x is not None and data.edge_index is not None and n is not None
     before = data.x.clone()
-    pairs, _ = undirected_pairs(data.edge_index, data.num_nodes)
+    pairs, _ = undirected_pairs(data.edge_index, n)
     graph = torch.cat([pairs, pairs.flip(0)], dim=1)
     out = train_module._with_degree(data, graph)
     assert torch.equal(data.x, before)  # the caller's data is untouched
     assert out.x.shape == (data.num_nodes, data.x.size(1) + 1)
     assert torch.equal(out.x[:, :-1], before)
-    log_degree = torch.bincount(graph[0], minlength=data.num_nodes).double().log1p()
+    log_degree = torch.bincount(graph[0], minlength=n).double().log1p()
     expected = (log_degree - log_degree.mean()) / log_degree.std()
     assert torch.allclose(out.x[:, -1].double(), expected, atol=1e-6)
 
@@ -332,22 +356,40 @@ def test_degree_control_recovers_a_gain_that_degree_carries():
         degree_control=True,
         verbose=False,
     )
-    assert len(report.scores["degree_only"]) == 3
-    # Per seed: real, no edges, randomized, degree only. Only the last sees the extra column.
-    widths = [start.numel() for start in make.starts]
-    assert widths[3] > widths[0] and widths[0] == widths[1] == widths[2]
-    assert make.edge_counts[3] == {0}
+    assert len(report.scores["no_edges_with_degree"]) == 3
+    assert len(report.scores["real_with_degree"]) == 3
+    assert report.run_ids == (0, 1, 2)
+    assert data.x is not None
+    for fit in range(0, len(make.starts), 5):
+        assert make.edge_counts[fit + 3] == {0}
+        assert make.edge_counts[fit + 4] == make.edge_counts[fit]
+        assert torch.equal(make.starts[fit + 3], make.starts[fit + 4])
+        base_x, base_edges = make.inputs[fit]
+        edgeless_x, edgeless_edges = make.inputs[fit + 3]
+        real_x, real_edges = make.inputs[fit + 4]
+        assert edgeless_edges.numel() == 0
+        assert torch.equal(real_edges, base_edges)
+        assert torch.equal(edgeless_x, real_x)
+        assert edgeless_x.size(1) == data.x.size(1) + 1
+        assert torch.equal(edgeless_x[:, :-1], base_x)
     assert report.gain.mean > 10
     assert report.degree_gain is not None and report.degree_gain.mean > 0.5 * report.gain.mean
-    text = str(report)
-    assert "degree only" in text and "beyond degree" in text and "recovers" in text
+    assert report.edge_gain_with_degree is not None
+    assert "gain with degree" in str(report) and "of the original gain" in str(report)
 
 
-def test_degree_control_runs_for_link_prediction():
+def test_degree_control_only_counts_training_links():
+    data = planted_partition()
+    n = data.num_nodes
+    assert data.edge_index is not None and n is not None
+    pairs, _ = undirected_pairs(data.edge_index, n)
+    splits = _link_split(pairs, n)
+    make = Recorder()
     report = gain_penalty(
-        small_gcn,
-        planted_partition(),
+        make,
+        data,
         "link",
+        splits=splits,
         seeds=2,
         lrs=(0.01,),
         max_epochs=20,
@@ -356,5 +398,11 @@ def test_degree_control_runs_for_link_prediction():
         degree_control=True,
         verbose=False,
     )
-    assert len(report.scores["degree_only"]) == 2
-    assert report.beyond_degree is not None
+    assert len(report.scores["no_edges_with_degree"]) == 2
+    assert len(report.scores["real_with_degree"]) == 2
+    assert report.edge_gain_with_degree is not None
+    expected = torch.bincount(splits["train"].flatten(), minlength=n).float().log1p()
+    expected = (expected - expected.mean()) / expected.std()
+    for fit in (3, 4, 8, 9):  # both degree arms in each seed
+        x, _ = make.inputs[fit]
+        torch.testing.assert_close(x[:, -1], expected)
